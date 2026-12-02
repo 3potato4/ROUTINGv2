@@ -8,10 +8,11 @@ export function generateRoutePdf(
   plan: RoutePlan,
   segment: Segment,
   stops: Stop[],
-  options: { autoDownload?: boolean } = {
+  options: { autoDownload?: boolean; includeEtas?: boolean } = {
     autoDownload: true,
   }
 ): { blobUrl: string; filename: string } {
+  const includeEtas = options.includeEtas !== false;
   const doc = new jsPDF({
     orientation: "portrait",
     unit: "pt",
@@ -63,7 +64,9 @@ export function generateRoutePdf(
   doc.setTextColor(71, 85, 105);
   const timeInfo = [
     v.departureTime ? `Depart: ${v.departureTime}` : null,
-    v.stopEtas && stops[0] ? `First Stop ETA: ${v.stopEtas[stops[0].id] ?? "—"}` : null,
+    includeEtas && v.stopEtas && stops[0]
+      ? `First Stop ETA: ${v.stopEtas[stops[0].id] ?? "—"}`
+      : null,
     v.completionTime ? `Done by: ${v.completionTime}` : null,
     v.totalRouteMinutes ? `Total Route: ${formatDurationMinutes(v.totalRouteMinutes)}` : null,
   ].filter(Boolean).join("    |    ");
@@ -83,32 +86,40 @@ export function generateRoutePdf(
   const tableRows: Array<Array<string | number>> = [];
 
   stops.forEach((stop, idx) => {
-    tableRows.push([
+    const contact =
+      stop.contactName || stop.contactPhone
+        ? `${stop.contactName ?? ""}\n${stop.contactPhone ?? ""}`.trim()
+        : "—";
+    const row: Array<string | number> = [
       idx + 1,
       stop.customerName,
       `${stop.address}, ${stop.city}`,
-      stop.contactName || stop.contactPhone
-        ? `${stop.contactName ?? ""}\n${stop.contactPhone ?? ""}`.trim()
-        : "—",
-      v.stopEtas[stop.id] ?? "—",
-      stop.deliveryInstructions || "—",
-    ]);
+      contact,
+    ];
+    if (includeEtas) row.push(v.stopEtas[stop.id] ?? "—");
+    row.push(stop.deliveryInstructions || "—");
+    tableRows.push(row);
 
     if (breakAfterStopId === stop.id) {
-      tableRows.push([
+      const breakRow: Array<string | number> = [
         "—",
         `*** ${DRIVER_BREAK_MINUTES} MIN DRIVER BREAK ***`,
         "",
         "",
-        "",
-        "Mandatory Rest",
-      ]);
+      ];
+      if (includeEtas) breakRow.push("");
+      breakRow.push("Mandatory Rest");
+      tableRows.push(breakRow);
     }
   });
 
   autoTable(doc, {
     startY,
-    head: [["#", "Customer / Restaurant", "Address", "Contact", "ETA", "Instructions"]],
+    head: [
+      includeEtas
+        ? ["#", "Customer / Restaurant", "Address", "Contact", "ETA", "Instructions"]
+        : ["#", "Customer / Restaurant", "Address", "Contact", "Instructions"],
+    ],
     body: tableRows,
     margin: { left: 40, right: 40 },
     theme: "striped",
@@ -124,14 +135,22 @@ export function generateRoutePdf(
       overflow: "linebreak",
       textColor: [30, 41, 59],
     },
-    columnStyles: {
-      0: { cellWidth: 22, halign: "center" },
-      1: { cellWidth: 120, fontStyle: "bold" },
-      2: { cellWidth: 130 },
-      3: { cellWidth: 90 },
-      4: { cellWidth: 50, halign: "center", fontStyle: "bold" },
-      5: { cellWidth: "auto" },
-    },
+    columnStyles: includeEtas
+      ? {
+          0: { cellWidth: 22, halign: "center" },
+          1: { cellWidth: 120, fontStyle: "bold" },
+          2: { cellWidth: 130 },
+          3: { cellWidth: 90 },
+          4: { cellWidth: 50, halign: "center", fontStyle: "bold" },
+          5: { cellWidth: "auto" },
+        }
+      : {
+          0: { cellWidth: 22, halign: "center" },
+          1: { cellWidth: 130, fontStyle: "bold" },
+          2: { cellWidth: 145 },
+          3: { cellWidth: 100 },
+          4: { cellWidth: "auto" },
+        },
     didParseCell: (data) => {
       // Highlight driver break row
       if (data.row.raw && Array.isArray(data.row.raw) && data.row.raw[0] === "—") {

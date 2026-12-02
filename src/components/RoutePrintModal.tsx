@@ -1,4 +1,4 @@
-import { useEffect, useState, Fragment } from "react";
+import { useEffect, useRef, useState, Fragment } from "react";
 import type { RoutePlan, Segment, Stop } from "@shared/types";
 import { DRIVER_BREAK_MINUTES } from "@shared/constants";
 import { formatDateTime, formatDurationMinutes } from "@shared/timeFormat";
@@ -20,9 +20,10 @@ export default function RoutePrintModal({
   onClose,
 }: RoutePrintModalProps) {
   const [downloaded, setDownloaded] = useState(false);
-  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [printHtmlUrl, setPrintHtmlUrl] = useState<string | null>(null);
   const [printNotice, setPrintNotice] = useState<string | null>(null);
+  const [showEtas, setShowEtas] = useState(false);
+  const didAutoDownload = useRef(false);
 
   const v = segment.validation;
   const breakAfterStopId =
@@ -32,34 +33,38 @@ export default function RoutePrintModal({
     : undefined;
 
   useEffect(() => {
-    // 1. Generate standalone printable HTML blob
+    let htmlUrl: string | null = null;
+    let nextPdfUrl: string | null = null;
+
     try {
-      const html = generatePrintableHtml(plan, segment, stops);
+      const html = generatePrintableHtml(plan, segment, stops, { includeEtas: showEtas });
       const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      setPrintHtmlUrl(url);
+      htmlUrl = URL.createObjectURL(blob);
+      setPrintHtmlUrl(htmlUrl);
     } catch (e) {
       console.error("Failed to generate printable HTML:", e);
     }
 
     try {
+      const shouldDownload = !didAutoDownload.current;
       const res = generateRoutePdf(plan, segment, stops, {
-        autoDownload: true,
+        autoDownload: shouldDownload,
+        includeEtas: showEtas,
       });
-      setPdfBlobUrl(res.blobUrl);
-      setDownloaded(true);
+      nextPdfUrl = res.blobUrl;
+      if (shouldDownload) {
+        didAutoDownload.current = true;
+        setDownloaded(true);
+      }
     } catch (err) {
       console.error("Failed to generate PDF:", err);
     }
-  }, [plan, segment, stops]);
 
-  // Clean up object URLs on unmount
-  useEffect(() => {
     return () => {
-      if (printHtmlUrl) URL.revokeObjectURL(printHtmlUrl);
-      if (pdfBlobUrl) URL.revokeObjectURL(pdfBlobUrl);
+      if (htmlUrl) URL.revokeObjectURL(htmlUrl);
+      if (nextPdfUrl) URL.revokeObjectURL(nextPdfUrl);
     };
-  }, [printHtmlUrl, pdfBlobUrl]);
+  }, [plan, segment, stops, showEtas]);
 
   // Handle ESC key
   useEffect(() => {
@@ -71,14 +76,13 @@ export default function RoutePrintModal({
   }, [onClose]);
 
   const handleDownload = () => {
-    generateRoutePdf(plan, segment, stops, { autoDownload: true });
+    generateRoutePdf(plan, segment, stops, { autoDownload: true, includeEtas: showEtas });
     setDownloaded(true);
   };
 
   const handlePrint = () => {
-    // Generate fresh HTML and open print tab
     try {
-      const html = generatePrintableHtml(plan, segment, stops);
+      const html = generatePrintableHtml(plan, segment, stops, { includeEtas: showEtas });
       const blob = new Blob([html], { type: "text/html;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       setPrintHtmlUrl(url);
@@ -116,6 +120,14 @@ export default function RoutePrintModal({
           </div>
 
           <div className="route-print-modal__actions">
+            <label className="route-print-modal__eta-toggle">
+              <input
+                type="checkbox"
+                checked={showEtas}
+                onChange={(e) => setShowEtas(e.target.checked)}
+              />
+              Show ETAs
+            </label>
             <button
               type="button"
               className="btn btn--primary btn--compact"
@@ -216,7 +228,9 @@ export default function RoutePrintModal({
                     <th>Customer / Restaurant</th>
                     <th>Address</th>
                     <th>Contact</th>
-                    <th style={{ width: "65px", textAlign: "center" }}>ETA</th>
+                    {showEtas && (
+                      <th style={{ width: "65px", textAlign: "center" }}>ETA</th>
+                    )}
                     <th>Instructions</th>
                   </tr>
                 </thead>
@@ -235,9 +249,11 @@ export default function RoutePrintModal({
                             contactPhone={stop.contactPhone}
                           />
                         </td>
-                        <td className="route-print-table__eta" style={{ textAlign: "center", fontWeight: "bold" }}>
-                          {v.stopEtas[stop.id] ?? "—"}
-                        </td>
+                        {showEtas && (
+                          <td className="route-print-table__eta" style={{ textAlign: "center", fontWeight: "bold" }}>
+                            {v.stopEtas[stop.id] ?? "—"}
+                          </td>
+                        )}
                         <td className="route-print-table__instructions">
                           {stop.deliveryInstructions || "—"}
                         </td>
@@ -248,7 +264,7 @@ export default function RoutePrintModal({
                           style={{ background: "#fef3c7", color: "#92400e", fontWeight: "bold" }}
                         >
                           <td style={{ textAlign: "center" }}>—</td>
-                          <td colSpan={5}>
+                          <td colSpan={showEtas ? 5 : 4}>
                             *** {DRIVER_BREAK_MINUTES} MIN DRIVER BREAK ***
                           </td>
                         </tr>

@@ -2,6 +2,10 @@
 
 All shipped updates are labeled **V.#** (consecutive integers). Bump `shared/releaseVersion.ts` and add a section here on each release.
 
+## V.3
+
+- Delivery manifest **Show ETAs** toggle (preview, print sheet, and PDF). Off by default.
+
 ## V.2
 
 - Consecutive **V.#** release labels (`shared/releaseVersion.ts`, `CHANGELOG.md`, project rule).

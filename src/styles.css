@@ -3582,6 +3582,27 @@ body.route-print-active .route-print-sheet {
   gap: 0.5rem;
 }
 
+.route-print-modal__eta-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-right: 0.25rem;
+  padding: 0.28rem 0.55rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #1e293b;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.route-print-modal__eta-toggle input {
+  margin: 0;
+  accent-color: var(--wine, #6b1d2a);
+}
+
 .route-print-modal__close-btn {
   font-size: 1rem;
   padding: 0.2rem 0.6rem;

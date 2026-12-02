@@ -15,8 +15,10 @@ function escapeHtml(str: string | undefined | null): string {
 export function generatePrintableHtml(
   plan: RoutePlan,
   segment: Segment,
-  stops: Stop[]
+  stops: Stop[],
+  options?: { includeEtas?: boolean }
 ): string {
+  const includeEtas = options?.includeEtas !== false;
   const v = segment.validation;
   const breakAfterStopId =
     v.driverBreakAfterStopId ?? plan.driverBreakAfterStop?.[segment.id];
@@ -37,7 +39,11 @@ export function generatePrintableHtml(
           <td class="col-name"><strong>${escapeHtml(stop.customerName)}</strong></td>
           <td class="col-addr">${escapeHtml(stop.address)}, ${escapeHtml(stop.city)}</td>
           <td class="col-contact">${contactInfo || "—"}</td>
-          <td class="col-eta"><strong>${escapeHtml(v.stopEtas[stop.id] ?? "—")}</strong></td>
+          ${
+            includeEtas
+              ? `<td class="col-eta"><strong>${escapeHtml(v.stopEtas[stop.id] ?? "—")}</strong></td>`
+              : ""
+          }
           <td class="col-instructions">${escapeHtml(stop.deliveryInstructions) || "—"}</td>
         </tr>`;
 
@@ -46,7 +52,7 @@ export function generatePrintableHtml(
           ? `
         <tr class="break-row">
           <td class="col-num">—</td>
-          <td colspan="5">
+          <td colspan="${includeEtas ? 5 : 4}">
             *** ${DRIVER_BREAK_MINUTES} MIN DRIVER BREAK ***
           </td>
         </tr>`
@@ -281,7 +287,7 @@ export function generatePrintableHtml(
           <th class="col-name">Customer / Restaurant</th>
           <th class="col-addr">Address</th>
           <th class="col-contact">Contact</th>
-          <th class="col-eta">ETA</th>
+          ${includeEtas ? `<th class="col-eta">ETA</th>` : ""}
           <th class="col-instructions">Delivery Instructions</th>
         </tr>
       </thead>
