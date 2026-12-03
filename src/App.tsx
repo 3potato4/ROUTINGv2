@@ -30,6 +30,7 @@ import {
   updateSegments,
   updateStopDeliveryInstructions,
   updateStopContact,
+  setDeliveryDriver,
 } from "./lib/api";
 import {
   applySegmentUpdates,
@@ -415,6 +416,15 @@ export default function App() {
     [selectedCycleId]
   );
 
+  const handleDeliveryDriverChange = useCallback(
+    async (segmentId: string, name: string, phone: string) => {
+      if (!selectedCycleId) return;
+      const updated = await setDeliveryDriver(selectedCycleId, segmentId, name, phone);
+      setPlan(updated);
+    },
+    [selectedCycleId]
+  );
+
   const handleContactChange = useCallback(
     async (stopId: string, contactName: string, contactPhone: string) => {
       if (!selectedCycleId) return;
@@ -462,6 +472,21 @@ export default function App() {
         return;
       }
       await refreshAfterOrderChange(selectedCycleId);
+      setOrderListKey((k) => k + 1);
+    },
+    [refreshAfterOrderChange, selectedCycleId]
+  );
+
+  const handleAccountOrdersUpdated = useCallback(
+    async (next: RoutePlan | null) => {
+      const b = await fetchBatches();
+      setBatches(b);
+      if (next && next.cycleId === selectedCycleId) {
+        setPlan(next);
+        setPendingRouteOrder(false);
+      } else if (!next) {
+        await refreshAfterOrderChange(selectedCycleId);
+      }
       setOrderListKey((k) => k + 1);
     },
     [refreshAfterOrderChange, selectedCycleId]
@@ -622,6 +647,7 @@ export default function App() {
               void loadBatches();
             }}
             onOrdersApplied={(routeId) => void handleOrdersApplied(routeId)}
+            onOrdersUpdated={(result) => void handleAccountOrdersUpdated(result.plan)}
           />
         </main>
       ) : (
@@ -794,6 +820,8 @@ export default function App() {
               onContactChange={(stopId, name, phone) =>
                 void handleContactChange(stopId, name, phone)
               }
+              onDeliveryDriverChange={handleDeliveryDriverChange}
+              onAccountOrdersUpdated={(next) => void handleAccountOrdersUpdated(next)}
             />
           </>
         ) : selectedBatch ? (

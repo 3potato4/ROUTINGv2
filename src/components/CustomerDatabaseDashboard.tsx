@@ -8,7 +8,7 @@ import {
 } from "../lib/api";
 import { MIN_ORDER_CASES } from "@shared/constants";
 import { formatStreetCity } from "@shared/formatAddress";
-import type { CustomerListItem, CustomerUploadSummary, TerritoryCycle } from "@shared/types";
+import type { CustomerListItem, CustomerUploadSummary, RoutePlan, TerritoryCycle } from "@shared/types";
 import {
   defaultCycleForTerritory,
   defaultRouteAmong,
@@ -63,6 +63,7 @@ interface CustomerDatabaseDashboardProps {
   onUploadComplete?: () => void;
   /** Optional route id when accounts were just added to that delivery route. */
   onOrdersApplied?: (addedToRouteCycleId?: string) => void;
+  onOrdersUpdated?: (result: { customer: CustomerListItem; plan: RoutePlan | null }) => void;
 }
 
 export default function CustomerDatabaseDashboard({
@@ -70,6 +71,7 @@ export default function CustomerDatabaseDashboard({
   defaultRouteCycleId = null,
   onUploadComplete,
   onOrdersApplied,
+  onOrdersUpdated,
 }: CustomerDatabaseDashboardProps) {
   const [customers, setCustomers] = useState<CustomerListItem[]>([]);
   const [status, setStatus] = useState<CustomerUploadSummary | null>(null);
@@ -605,7 +607,9 @@ export default function CustomerDatabaseDashboard({
                         {c.name}
                       </button>
                       {c.hasOrder && (
-                        <span className="customer-database__on-order-badge">On orders</span>
+                        <span className="customer-database__on-order-badge">
+                          {(c.orders?.length ?? 0) > 1 ? `${c.orders.length} orders` : "On orders"}
+                        </span>
                       )}
                     </td>
                     <td className="customer-database__lid">{c.outfieldLid || "—"}</td>
@@ -645,6 +649,11 @@ export default function CustomerDatabaseDashboard({
           onSaved={(updated) => {
             setCustomers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
             setDetailCustomer(updated);
+          }}
+          onOrdersUpdated={(result) => {
+            setCustomers((prev) => prev.map((c) => (c.id === result.customer.id ? result.customer : c)));
+            setDetailCustomer(result.customer);
+            onOrdersUpdated?.(result);
           }}
           onRouteChanged={(cycleId) => {
             const id = detailCustomer.id;

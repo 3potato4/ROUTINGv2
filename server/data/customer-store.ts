@@ -23,6 +23,13 @@ import { normalizeContactFields } from "../../shared/contactFormat.js";
 import { applyTeamMembersPolicy, sanitizeTeamMembers } from "../../shared/teamMembers.js";
 import { resolveCoordinates, normalizeAddressFields, consumeGeocoderAlerts, resetGeocoderAlerts } from "./geocoder.js";
 
+let orderSeq = 0;
+
+function nextOrderId(customerId: string): string {
+  orderSeq += 1;
+  return `order-${customerId}-${Date.now()}-${orderSeq}`;
+}
+
 let customers: Customer[] = [];
 let orders: Order[] = [];
 let uploadSummary: CustomerUploadSummary | null = null;
@@ -70,16 +77,30 @@ export function updateCustomerDeliveryInstructions(
   return customer;
 }
 
+function ordersForCustomer(customerId: string): Order[] {
+  return orders.filter((o) => o.customerId === customerId);
+}
+
+function toOrderLine(order: Order): CustomerListItem["orders"][number] {
+  return {
+    id: order.id,
+    cases: order.cases,
+    ...(order.label ? { label: order.label } : {}),
+  };
+}
+
 function customerToListItem(c: Customer): CustomerListItem {
   applyTeamMembersPolicy(c);
-  const orderByCustomer = new Map(orders.map((o) => [o.customerId, o]));
-  const existing = orderByCustomer.get(c.id);
+  const customerOrders = ordersForCustomer(c.id);
+  const existing = customerOrders[0];
   const suggested = suggestedCases[c.id];
+  const caseTotal = customerOrders.reduce((sum, order) => sum + order.cases, 0);
   return {
     ...c,
     territoryName: getTerritoryDisplayName(c.territoryId),
-    hasOrder: !!existing,
-    cases: existing?.cases ?? suggested ?? 0,
+    hasOrder: customerOrders.length > 0,
+    cases: customerOrders.length > 0 ? caseTotal : (suggested ?? 0),
+    orders: customerOrders.map(toOrderLine),
     cycle: existing ? cycleNumberFromId(existing.cycleId) : suggestedCycles[c.id],
     orderCycleId: existing?.cycleId,
   };
@@ -269,7 +290,7 @@ function pushOrderForCustomer(
     throw new Error(`${customer.name} already has an order this week`);
   }
   orders.push({
-    id: `order-${customer.id}-${Date.now()}`,
+    id: nextOrderId(customer.id),
     customerId: customer.id,
     territoryId: customer.territoryId,
     cycleId,
@@ -279,7 +300,7 @@ function pushOrderForCustomer(
   });
 }
 
-/** One weekly order per account — assign or move to the chosen route. */
+/** Assign the account to a route, or move every order for that account onto the route. */
 function assignCustomerToRoute(
   customer: Customer,
   cycleId: string,
@@ -287,10 +308,10 @@ function assignCustomerToRoute(
   cases: number,
   explicitRoute: boolean
 ): "created" | "moved" | "unchanged" {
-  const existing = findOrderForCustomer(customer.id);
-  if (!existing) {
+  const existing = ordersForCustomer(customer.id);
+  if (existing.length === 0) {
     orders.push({
-      id: `order-${customer.id}-${Date.now()}`,
+      id: nextOrderId(customer.id),
       customerId: customer.id,
       territoryId: customer.territoryId,
       cycleId,
@@ -300,14 +321,15 @@ function assignCustomerToRoute(
     });
     return "created";
   }
-  if (existing.cycleId === cycleId) return "unchanged";
+  if (existing.every((order) => order.cycleId === cycleId)) return "unchanged";
   if (!explicitRoute) {
     throw new Error(`${customer.name} is already on orders this week`);
   }
-  existing.cycleId = cycleId;
-  existing.territoryId = customer.territoryId;
-  existing.cases = cases;
-  existing.approvedAt = defaultApprovedAt(cycleId, referenceDate);
+  for (const order of existing) {
+    order.cycleId = cycleId;
+    order.territoryId = customer.territoryId;
+    order.approvedAt = defaultApprovedAt(cycleId, referenceDate);
+  }
   return "moved";
 }
 
@@ -447,10 +469,10 @@ export async function addStopToRoute(
     if (!customer) {
       errors.push("Customer not found");
     } else {
-      const existing = findOrderForCustomer(customer.id);
-      if (existing?.cycleId === cycleId) {
+      const existing = ordersForCustomer(customer.id);
+      if (existing.some((order) => order.cycleId === cycleId)) {
         errors.push(`${customer.name} is already on this route`);
-      } else if (existing) {
+      } else if (existing.length > 0) {
         assignCustomerToRoute(customer, cycleId, referenceDate, MIN_ORDER_CASES, true);
       } else {
         pushOrderForCustomer(customer, cycleId, referenceDate);
@@ -518,12 +540,14 @@ export function applyOrderSelection(
     }
     try {
       const cycleId = resolveOrderCycleId(customer, sel, referenceDate);
+      const label = sel.label?.trim();
       orders.push({
         id: `order-${customer.id}-${idx}`,
         customerId: customer.id,
         territoryId: customer.territoryId,
         cycleId,
         cases: sel.cases ?? 1,
+        ...(label ? { label } : {}),
         approvedAt: defaultApprovedAt(cycleId, referenceDate),
         status: "approved",
       });
@@ -607,7 +631,79 @@ function ordersToSelections(): OrderSelectionInput[] {
     cases: o.cases,
     cycleId: o.cycleId,
     cycle: cycleNumberFromId(o.cycleId),
+    ...(o.label ? { label: o.label } : {}),
   }));
+}
+
+export function addAccountOrder(
+  customerId: string,
+  referenceDate: Date
+): { customer: CustomerListItem | null; error?: string; cycleId?: string; orderId?: string } {
+  const customer = getCustomerById(customerId);
+  if (!customer) return { customer: null, error: "Account not found" };
+  const existing = ordersForCustomer(customerId);
+  if (existing.length === 0) {
+    return { customer: null, error: `${customer.name} is not on a route yet` };
+  }
+  const cycleId = existing[0]!.cycleId;
+  const orderId = nextOrderId(customerId);
+  orders.push({
+    id: orderId,
+    customerId,
+    territoryId: customer.territoryId,
+    cycleId,
+    cases: 0,
+    label: "Additional order",
+    approvedAt: defaultApprovedAt(cycleId, referenceDate),
+    status: "approved",
+  });
+  awaitingOrderSelection = false;
+  uploadSummary = {
+    uploadedAt: new Date().toISOString(),
+    customerCount: customers.length,
+    orderCount: orders.length,
+    filename: uploadSummary?.filename,
+    errors: [],
+    warnings: [],
+    awaitingOrderSelection: false,
+    fromCsvUpload: uploadSummary?.fromCsvUpload ?? fromCsvUpload,
+  };
+  return { customer: customerToListItem(customer), cycleId, orderId };
+}
+
+export function removeAccountOrder(
+  orderId: string,
+  referenceDate: Date
+): { customer: CustomerListItem | null; error?: string; cycleId?: string; removedAccount?: boolean } {
+  const order = orders.find((o) => o.id === orderId);
+  if (!order) return { customer: null, error: "Order not found" };
+  const customer = getCustomerById(order.customerId);
+  const siblings = ordersForCustomer(order.customerId);
+  const cycleId = order.cycleId;
+  if (siblings.length <= 1) {
+    removeOrderForCustomer(order.customerId, referenceDate);
+    return {
+      customer: customer ? customerToListItem(customer) : null,
+      cycleId,
+      removedAccount: true,
+    };
+  }
+  orders = orders.filter((o) => o.id !== orderId);
+  uploadSummary = {
+    uploadedAt: new Date().toISOString(),
+    customerCount: customers.length,
+    orderCount: orders.length,
+    filename: uploadSummary?.filename,
+    errors: [],
+    warnings: [],
+    awaitingOrderSelection: false,
+    fromCsvUpload: uploadSummary?.fromCsvUpload ?? fromCsvUpload,
+  };
+  return {
+    customer: customer ? customerToListItem(customer) : null,
+    cycleId,
+    removedAccount: false,
+  };
 }
 
 export function removeOrderForCustomer(
@@ -619,11 +715,7 @@ export function removeOrderForCustomer(
 }
 
 export function clearOrdersForCycle(cycleId: string, referenceDate: Date): CustomerUploadSummary {
-  const remaining = ordersToSelections().filter((s) => {
-    const order = findOrderForCustomer(s.customerId);
-    if (!order) return true;
-    return order.cycleId !== cycleId;
-  });
+  const remaining = ordersToSelections().filter((s) => s.cycleId !== cycleId);
   return applyOrderSelection(remaining, referenceDate);
 }
 

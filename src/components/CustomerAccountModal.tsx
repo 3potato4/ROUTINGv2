@@ -6,6 +6,8 @@ import { deliveryRunLabel } from "@shared/deliveryRuns";
 import { routeOptionsForPicker } from "../lib/deliveryRoutes";
 import { sanitizeTeamMembers } from "@shared/teamMembers";
 import ContactDisplay from "./ContactDisplay";
+import AccountOrderEditor from "./AccountOrderEditor";
+import type { RoutePlan } from "@shared/types";
 
 function displayTeamMembers(raw?: string): string {
   return sanitizeTeamMembers(raw ?? "");
@@ -17,6 +19,7 @@ interface CustomerAccountModalProps {
   onClose: () => void;
   onSaved: (customer: CustomerListItem) => void;
   onRouteChanged?: (cycleId: string) => void;
+  onOrdersUpdated?: (result: { customer: CustomerListItem; plan: RoutePlan | null }) => void;
 }
 
 function DetailRow({ label, value }: { label: string; value: ReactNode }) {
@@ -55,6 +58,7 @@ export default function CustomerAccountModal({
   onClose,
   onSaved,
   onRouteChanged,
+  onOrdersUpdated,
 }: CustomerAccountModalProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [name, setName] = useState(customer.name);
@@ -260,10 +264,19 @@ export default function CustomerAccountModal({
             />
             {customer.hasOrder ? (
               <>
-                <DetailRow
-                  label="Order"
-                  value={`${customer.cases} case${customer.cases !== 1 ? "s" : ""} this week`}
-                />
+                <div className="customer-account-modal__row customer-account-modal__row--orders">
+                  <span className="customer-account-modal__label">Orders</span>
+                  <div className="customer-account-modal__value">
+                    <AccountOrderEditor
+                      customerId={customer.id}
+                      disabled={saving || movingRoute}
+                      onUpdated={(result) => {
+                        onSaved(result.customer);
+                        onOrdersUpdated?.(result);
+                      }}
+                    />
+                  </div>
+                </div>
                 <div className="customer-account-modal__row">
                   <dt className="customer-account-modal__label">Delivery route</dt>
                   <dd className="customer-account-modal__value">
@@ -396,9 +409,11 @@ export default function CustomerAccountModal({
             </FieldRow>
             {customer.hasOrder && (
               <div className="customer-account-modal__row customer-account-modal__row--readonly">
-                <span className="customer-account-modal__label">Order</span>
+                <span className="customer-account-modal__label">Orders</span>
                 <span className="customer-account-modal__value">
-                  {customer.cases} case{customer.cases !== 1 ? "s" : ""} this week
+                  {(customer.orders ?? []).length} order
+                  {(customer.orders ?? []).length === 1 ? "" : "s"} · {customer.cases} case
+                  {customer.cases === 1 ? "" : "s"} this week
                 </span>
               </div>
             )}

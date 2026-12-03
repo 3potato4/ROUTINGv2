@@ -15,6 +15,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-
 import { CSS } from "@dnd-kit/utilities";
 import { Fragment, useEffect, useMemo, useState, type KeyboardEvent, type Key } from "react";
 import type { RoutePlan, Segment, SegmentValidation, Stop } from "@shared/types";
+import { stopListTitle } from "@shared/orderLines";
 import { DRIVER_BREAK_MINUTES, NEW_DAY_SEGMENT_ID, PITTSBURGH_MAX_DAYS, SERVICE_MINUTES_PER_STOP } from "@shared/constants";
 import { defaultFirstStopTimeForName } from "@shared/routeDefaults";
 import {
@@ -27,7 +28,9 @@ import {
 import { canRemoveEmptySegment } from "@shared/routeSegments";
 import { computeSegmentUpdate, type SegmentUpdate } from "../lib/segmentDrag";
 import { printRoutePdf } from "../lib/printRoute";
+import { removeAccountOrder } from "../lib/api";
 import ContactDisplay from "./ContactDisplay";
+import AccountOrderEditor from "./AccountOrderEditor";
 import AddStopPanel from "./AddStopPanel";
 import RoutePrintModal from "./RoutePrintModal";
 interface RouteBoardProps {
@@ -67,6 +70,8 @@ interface RouteBoardProps {
   onAssignDay?: (stopId: string, targetSegmentId: string) => void;
   onDeliveryInstructionsChange?: (stopId: string, instructions: string) => void;
   onContactChange?: (stopId: string, contactName: string, contactPhone: string) => void;
+  onDeliveryDriverChange?: (segmentId: string, name: string, phone: string) => Promise<void> | void;
+  onAccountOrdersUpdated?: (plan: RoutePlan | null) => void;
 }
 
 function driverBreakDragId(segmentId: string): string {
@@ -519,6 +524,8 @@ function StopCard({
   onAssignDay,
   onDeliveryInstructionsChange,
   onContactChange,
+  onAccountOrdersUpdated,
+  ordersEditable = false,
 }: {
   stop: Stop;
   eta?: string;
@@ -540,6 +547,8 @@ function StopCard({
   onAssignDay?: (targetSegmentId: string) => void;
   onDeliveryInstructionsChange?: (stopId: string, instructions: string) => void;
   onContactChange?: (stopId: string, contactName: string, contactPhone: string) => void;
+  onAccountOrdersUpdated?: (plan: RoutePlan | null) => void;
+  ordersEditable?: boolean;
 }) {
   const [isEditingInstructions, setIsEditingInstructions] = useState(false);
   const [draftInstructions, setDraftInstructions] = useState(stop.deliveryInstructions || "");
@@ -624,12 +633,26 @@ function StopCard({
       <span className="stop-card__grip" title="Drag to reorder">⋮⋮</span>
       <div className="stop-card__body">
         <div className="stop-card__row stop-card__row--main">
-          <strong className="stop-card__name">{stop.customerName}</strong>
+          <strong className="stop-card__name">{stopListTitle(stop)}</strong>
           <span className="stop-card__meta">
             {stop.address}, {stop.city}
           </span>
           {eta && <span className="stop-card__eta">ETA {eta}</span>}
         </div>
+
+        {onAccountOrdersUpdated && !stop.additionalOrder && (
+          <div
+            className="stop-card__orders"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <AccountOrderEditor
+              customerId={stop.customerId}
+              disabled={!ordersEditable}
+              onUpdated={(result) => onAccountOrdersUpdated(result.plan)}
+            />
+          </div>
+        )}
 
         {hasDetails && (
           <div className="stop-card__row stop-card__row--details">
@@ -872,6 +895,7 @@ function SortableStop({
   currentSegmentId,
   availableDays,
   disabled,
+  removeDisabled,
   onRemove,
   onDriveTimeChange,
   onServiceTimeChange,
@@ -879,6 +903,8 @@ function SortableStop({
   onAssignDay,
   onDeliveryInstructionsChange,
   onContactChange,
+  onAccountOrdersUpdated,
+  ordersEditable,
 }: {
   stop: Stop;
   eta?: string;
@@ -893,6 +919,7 @@ function SortableStop({
   currentSegmentId?: string;
   availableDays?: DayOption[];
   disabled?: boolean;
+  removeDisabled?: boolean;
   onRemove?: () => void;
   onDriveTimeChange?: (minutes: number | null) => void;
   onServiceTimeChange?: (minutes: number | null) => void;
@@ -900,6 +927,8 @@ function SortableStop({
   onAssignDay?: (targetSegmentId: string) => void;
   onDeliveryInstructionsChange?: (stopId: string, instructions: string) => void;
   onContactChange?: (stopId: string, contactName: string, contactPhone: string) => void;
+  onAccountOrdersUpdated?: (plan: RoutePlan | null) => void;
+  ordersEditable?: boolean;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: stop.id,
@@ -928,13 +957,15 @@ function SortableStop({
         currentSegmentId={currentSegmentId}
         availableDays={availableDays}
         onRemove={onRemove}
-        removeDisabled={disabled}
+        removeDisabled={removeDisabled ?? disabled}
         onDriveTimeChange={onDriveTimeChange}
         onServiceTimeChange={onServiceTimeChange}
         onAssignTruck={onAssignTruck}
         onAssignDay={onAssignDay}
         onDeliveryInstructionsChange={onDeliveryInstructionsChange}
         onContactChange={onContactChange}
+        onAccountOrdersUpdated={onAccountOrdersUpdated}
+        ordersEditable={ordersEditable}
       />
     </div>
   );
@@ -980,6 +1011,8 @@ function SegmentColumn({
   onPrintPdf,
   onDeliveryInstructionsChange,
   onContactChange,
+  onAccountOrdersUpdated,
+  ordersEditable,
   canRemoveEmpty,
   onRemoveEmpty,
   removingEmpty,
@@ -1014,6 +1047,8 @@ function SegmentColumn({
   onPrintPdf?: () => void;
   onDeliveryInstructionsChange?: (stopId: string, instructions: string) => void;
   onContactChange?: (stopId: string, contactName: string, contactPhone: string) => void;
+  onAccountOrdersUpdated?: (plan: RoutePlan | null) => void;
+  ordersEditable?: boolean;
   canRemoveEmpty?: boolean;
   onRemoveEmpty?: () => void;
   removingEmpty?: boolean;
@@ -1258,16 +1293,19 @@ function SegmentColumn({
       <SortableContext items={stopIds} strategy={verticalListSortingStrategy}>
         <div className="segment-column__stops">
           {stops.length === 0 && <p className="segment-column__empty">Drop stops here</p>}
-          {stops.map((stop, index) => {
+          {stops.map((stop) => {
+            const additional = Boolean(stop.additionalOrder);
             const eta = v.stopEtas[stop.id];
-            const driveMinutes = v.stopDriveMinutes?.[stop.id];
-            const baseDriveMinutes = v.stopBaseDriveMinutes?.[stop.id];
-            const trafficMinutes = v.stopTrafficMinutes?.[stop.id];
-            const driveIsManual = driveOverrides?.[stop.id] != null;
-            const serviceMinutes =
-              serviceOverrides?.[stop.id] ?? SERVICE_MINUTES_PER_STOP;
-            const serviceIsManual = serviceOverrides?.[stop.id] != null;
+            const driveMinutes = additional ? 0 : v.stopDriveMinutes?.[stop.id];
+            const baseDriveMinutes = additional ? undefined : v.stopBaseDriveMinutes?.[stop.id];
+            const trafficMinutes = additional ? undefined : v.stopTrafficMinutes?.[stop.id];
+            const driveIsManual = !additional && driveOverrides?.[stop.id] != null;
+            const serviceMinutes = additional
+              ? 0
+              : serviceOverrides?.[stop.id] ?? SERVICE_MINUTES_PER_STOP;
+            const serviceIsManual = !additional && serviceOverrides?.[stop.id] != null;
             const hasError = v.errors.some((e) => e.includes(stop.customerName));
+            const orderId = stop.orderIds[0];
             return (
               <Fragment key={stop.id}>
               <SortableStop
@@ -1283,30 +1321,43 @@ function SegmentColumn({
                 currentTruck={truckNumber}
                 currentSegmentId={segment.id}
                 availableDays={availableDays}
-                disabled={disabled}
-                onRemove={onRemoveStop ? () => onRemoveStop(stop.customerId) : undefined}
+                disabled={disabled || additional}
+                removeDisabled={disabled}
+                onRemove={
+                  additional && onAccountOrdersUpdated && orderId
+                    ? () => {
+                        void removeAccountOrder(orderId).then((result) =>
+                          onAccountOrdersUpdated(result.plan)
+                        );
+                      }
+                    : onRemoveStop
+                      ? () => onRemoveStop(stop.customerId)
+                      : undefined
+                }
                 onDriveTimeChange={
-                  onDriveTimeChange
+                  !additional && onDriveTimeChange
                     ? (minutes) => onDriveTimeChange(stop.id, minutes)
                     : undefined
                 }
                 onServiceTimeChange={
-                  onServiceTimeChange
+                  !additional && onServiceTimeChange
                     ? (minutes) => onServiceTimeChange(stop.id, minutes)
                     : undefined
                 }
                 onAssignTruck={
-                  onAssignTruck
+                  !additional && onAssignTruck
                     ? (targetTruck) => onAssignTruck(stop.id, targetTruck)
                     : undefined
                 }
                 onAssignDay={
-                  onAssignDay
+                  !additional && onAssignDay
                     ? (targetSegmentId) => onAssignDay(stop.id, targetSegmentId)
                     : undefined
                 }
                 onDeliveryInstructionsChange={onDeliveryInstructionsChange}
                 onContactChange={onContactChange}
+                onAccountOrdersUpdated={onAccountOrdersUpdated}
+                ordersEditable={ordersEditable}
               />
               {driverBreakEnabled && v.driverBreakAfterStopId === stop.id && (
                 <DraggableDriverBreak segmentId={segment.id} disabled={disabled} />
@@ -1364,6 +1415,8 @@ export default function RouteBoard({
   onAssignDay,
   onDeliveryInstructionsChange,
   onContactChange,
+  onDeliveryDriverChange,
+  onAccountOrdersUpdated,
 }: RouteBoardProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [reoptimizingSegmentId, setReoptimizingSegmentId] = useState<string | null>(null);
@@ -1876,6 +1929,8 @@ export default function RouteBoard({
                 onPrintPdf={() => setPrintSegment({ segment, stops })}
                 onDeliveryInstructionsChange={onDeliveryInstructionsChange}
                 onContactChange={onContactChange}
+                onAccountOrdersUpdated={onAccountOrdersUpdated}
+                ordersEditable={!isLocked && !pendingRouteOrder}
                 canRemoveEmpty={
                   !isLocked &&
                   !pendingRouteOrder &&
@@ -1916,6 +1971,7 @@ export default function RouteBoard({
           segment={printSegment.segment}
           stops={printSegment.stops}
           onClose={() => setPrintSegment(null)}
+          onDeliveryDriverChange={onDeliveryDriverChange}
         />
       )}
     </div>

@@ -8,17 +8,20 @@ import { TERRITORY_CYCLES, resolveCycleId, resolveTerritoryInput } from "./data/
 import {
   applyOrderSelection,
   addOrderSelections,
+  addAccountOrder,
   addManualOrder,
   addStopToRoute,
   clearOrdersForCycle,
   getAvailableCustomersForCycle,
   getCustomerListItems,
   getOrders,
+  getCustomerById,
   getUploadSummary,
   importWeeklyCustomersCsv,
   clearCustomerData,
   regeocodeAllCustomers,
   removeOrderForCustomer,
+  removeAccountOrder,
   updateCustomerAccount,
   updateCustomerContact,
   updateCustomerDeliveryInstructions,
@@ -34,6 +37,7 @@ import {
   assignStopToTruck,
   buildRoutePlan,
   ordersToStops,
+  stopForAccountOrder,
   flipSegmentStops,
   reorderStopInSegment,
   reoptimizeSegments,
@@ -122,8 +126,28 @@ async function getOrCreatePlan(cycleId: string): Promise<RoutePlan> {
   return plan;
 }
 
+function carryDeliveryDrivers(previous: RoutePlan | undefined, plan: RoutePlan): void {
+  if (!previous?.deliveryDrivers) return;
+  const byLabel = new Map<string, { name: string; phone: string }>();
+  for (const segment of previous.segments) {
+    const driver = previous.deliveryDrivers[segment.id];
+    if (driver && (driver.name.trim() || driver.phone.trim())) byLabel.set(segment.label, driver);
+  }
+  const next: Record<string, { name: string; phone: string }> = {};
+  for (const segment of plan.segments) {
+    const driver = previous.deliveryDrivers[segment.id] ?? byLabel.get(segment.label);
+    if (!driver) continue;
+    const name = driver.name.trim();
+    const phone = driver.phone.trim();
+    if (name || phone) next[segment.id] = { name, phone };
+  }
+  if (Object.keys(next).length > 0) plan.deliveryDrivers = next;
+}
+
 async function buildAndCachePlan(cycleId: string): Promise<RoutePlan> {
+  const previous = routePlans.get(cycleId);
   const { plan, matrix } = await buildRoutePlan(cycleId, getOrders(), REFERENCE_DATE);
+  carryDeliveryDrivers(previous, plan);
   routePlans.set(cycleId, plan);
   travelMatrices.set(cycleId, matrix);
   return plan;
@@ -311,6 +335,39 @@ app.post("/api/orders/selection/add", (req, res) => {
   res.status(summary.errors.length > 0 ? 400 : 200).json(summary);
 });
 
+app.post("/api/customers/:customerId/orders", async (req, res) => {
+  const cycleHint = getOrders().find((order) => order.customerId === req.params.customerId)?.cycleId;
+  const existingPlan = cycleHint ? routePlans.get(cycleHint) : undefined;
+  if (existingPlan?.status === "locked") {
+    res.status(400).json({ error: "Unlock the route before adding an order" });
+    return;
+  }
+  const result = addAccountOrder(req.params.customerId, REFERENCE_DATE);
+  if (!result.customer || result.error || !result.orderId || !result.cycleId) {
+    res.status(400).json({ error: result.error ?? "Could not add order" });
+    return;
+  }
+  const plan = routePlans.get(result.cycleId);
+  const customer = getCustomerById(req.params.customerId);
+  const order = getOrders().find((item) => item.id === result.orderId);
+  if (!plan || !customer || !order) {
+    res.json({ customer: result.customer, plan: null });
+    return;
+  }
+  const stop = stopForAccountOrder(customer, order, true);
+  try {
+    const updated = await applySegmentStops(
+      { ...plan, allStops: [...plan.allStops, stop] },
+      plan.segments.map((segment) => ({ segmentId: segment.id, stops: segment.stops })),
+      getMatrixForCycle(result.cycleId, plan)
+    );
+    routePlans.set(result.cycleId, updated);
+    res.json({ customer: result.customer, plan: updated });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : "Could not add order" });
+  }
+});
+
 app.delete("/api/orders/customer/:customerId", async (req, res) => {
   const existing = getOrders().find((o) => o.customerId === req.params.customerId);
   const summary = removeOrderForCustomer(req.params.customerId, REFERENCE_DATE);
@@ -319,6 +376,53 @@ app.delete("/api/orders/customer/:customerId", async (req, res) => {
     else clearRoutePlans();
   }
   res.status(summary.errors.length > 0 ? 400 : 200).json(summary);
+});
+
+app.delete("/api/orders/:orderId", async (req, res) => {
+  const existing = getOrders().find((order) => order.id === req.params.orderId);
+  if (!existing) {
+    res.status(404).json({ error: "Order not found" });
+    return;
+  }
+  const plan = routePlans.get(existing.cycleId);
+  if (plan?.status === "locked") {
+    res.status(400).json({ error: "Unlock the route before removing an order" });
+    return;
+  }
+  const result = removeAccountOrder(req.params.orderId, REFERENCE_DATE);
+  if (result.error || !result.customer) {
+    res.status(400).json({ error: result.error ?? "Could not remove order" });
+    return;
+  }
+  if (result.removedAccount) {
+    invalidateRoutePlan(existing.cycleId);
+    res.json({ customer: result.customer, plan: null });
+    return;
+  }
+  if (!plan) {
+    res.json({ customer: result.customer, plan: null });
+    return;
+  }
+  const stopId = `stop-${req.params.orderId}`;
+  const nextPlan = {
+    ...plan,
+    allStops: plan.allStops.filter((stop) => stop.id !== stopId),
+    segments: plan.segments.map((segment) => ({
+      ...segment,
+      stops: segment.stops.filter((assignment) => assignment.stopId !== stopId),
+    })),
+  };
+  try {
+    const updated = await applySegmentStops(
+      nextPlan,
+      nextPlan.segments.map((segment) => ({ segmentId: segment.id, stops: segment.stops })),
+      getMatrixForCycle(existing.cycleId, nextPlan)
+    );
+    routePlans.set(existing.cycleId, updated);
+    res.json({ customer: result.customer, plan: updated });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : "Could not remove order" });
+  }
 });
 
 app.delete("/api/routes/:cycleId/orders", async (req, res) => {
@@ -595,6 +699,34 @@ app.post("/api/routes/:cycleId/stop-instructions", async (req, res) => {
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : "Failed to update instructions" });
   }
+});
+
+app.post("/api/routes/:cycleId/delivery-driver", (req, res) => {
+  const plan = getCachedRoutePlan(req.params.cycleId);
+  if (!plan) {
+    res.status(404).json({ error: "Route not built yet. Build the route first." });
+    return;
+  }
+  const { segmentId, name, phone } = req.body as {
+    segmentId?: string;
+    name?: string;
+    phone?: string;
+  };
+  if (!segmentId || !plan.segments.some((segment) => segment.id === segmentId)) {
+    res.status(400).json({ error: "Choose a truck or day on this route" });
+    return;
+  }
+  const cleanName = typeof name === "string" ? name.trim().slice(0, 80) : "";
+  const cleanPhone = typeof phone === "string" ? phone.trim().slice(0, 40) : "";
+  const deliveryDrivers = { ...(plan.deliveryDrivers ?? {}) };
+  if (!cleanName && !cleanPhone) delete deliveryDrivers[segmentId];
+  else deliveryDrivers[segmentId] = { name: cleanName, phone: cleanPhone };
+  const updated = {
+    ...plan,
+    deliveryDrivers: Object.keys(deliveryDrivers).length > 0 ? deliveryDrivers : undefined,
+  };
+  routePlans.set(req.params.cycleId, updated);
+  res.json(updated);
 });
 
 app.post("/api/routes/:cycleId/stop-contact", async (req, res) => {

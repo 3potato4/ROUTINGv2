@@ -100,10 +100,20 @@ export interface CustomerUploadSummary {
 }
 
 /** Customer row for order selection UI */
+/** One drop for an account. Several lines share one route stop and each prints on the manifest. */
+export interface AccountOrderLine {
+  id: string;
+  cases: number;
+  /** Optional note (invoice, PO, what to drop). */
+  label?: string;
+}
+
 export interface CustomerListItem extends Customer {
   territoryName: string;
   hasOrder: boolean;
   cases: number;
+  /** Every order for this account this week. */
+  orders: AccountOrderLine[];
   /** Philadelphia only: 1 = Wed run, 2 = Thu run */
   cycle?: number;
   /** Route the account is on when hasOrder is true (TerritoryCycle id). */
@@ -116,6 +126,8 @@ export interface OrderSelectionInput {
   cycle?: number;
   /** Delivery route (TerritoryCycle id). When set, assigns the order to this route. */
   cycleId?: string;
+  /** Optional note kept on the manifest. */
+  label?: string;
 }
 
 /** Manual order entry — same fields as weekly CSV rows */
@@ -150,6 +162,8 @@ export interface Order {
   territoryId: string;
   cycleId: string;
   cases: number;
+  /** Optional note shown with this order on the delivery manifest. */
+  label?: string;
   approvedAt: string;
   status: "approved" | "batched" | "delivered";
 }
@@ -163,6 +177,12 @@ export interface Stop {
   territoryId: string;
   cycleId: string;
   cases: number;
+  /** Extra order for an account already on the route. Same visit: no added drive or service time. */
+  additionalOrder?: boolean;
+  /** 1-based order for this account. The account visit is 1; the first extra box is 2. */
+  orderSequence?: number;
+  /** Individual orders for this account. Routing uses one stop; the manifest lists each line. */
+  orderLines?: AccountOrderLine[];
   lat: number;
   lng: number;
   orderIds: string[];
@@ -224,6 +244,11 @@ export interface Segment {
   validation: SegmentValidation;
 }
 
+export interface DeliveryDriver {
+  name: string;
+  phone: string;
+}
+
 export interface RoutePlan {
   id: string;
   territoryId: string;
@@ -248,6 +273,8 @@ export interface RoutePlan {
   firstStopTimeOverrides?: Record<string, string>;
   /** Stop id after which each segment's driver break is placed */
   driverBreakAfterStop?: Record<string, string>;
+  /** Delivery driver shown on each segment's manifest, keyed by segment id */
+  deliveryDrivers?: Record<string, DeliveryDriver>;
   /** User assigns stops to trucks manually. */
   manualTruckAssignment?: boolean;
   /** Total route minutes across all segments in the current plan */

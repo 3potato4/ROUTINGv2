@@ -4,6 +4,7 @@ import RouteMapPdfModal from "./RouteMapPdfModal";
 import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from "react-leaflet";
 import L from "leaflet";
 import type { RoutePlan } from "@shared/types";
+import { stopListTitle } from "@shared/orderLines";
 import type { SegmentUpdate } from "../lib/segmentDrag";
 import { allMapPoints, buildSegmentRoutes } from "../lib/routeMapUtils";
 import type { RouteLegInfo, SegmentTrafficAlert, RouteGeometryResult } from "@shared/routeGeometry";
@@ -232,7 +233,7 @@ export default function RouteMap({
               <Popup>
                 <div className="route-map-popup">
                   <div className="route-map-popup__title">
-                    {sequence}. {stop.customerName}
+                    {sequence}. {stopListTitle(stop)}
                   </div>
                   <div className="route-map-popup__sub">
                     {stop.address}, {stop.city}

@@ -9,12 +9,12 @@ import {
 import type { SegmentUpdate } from "./segmentDrag";
 
 export const SEGMENT_COLORS = [
-  "#7c3aed",
-  "#10b981",
-  "#f59e0b",
-  "#3b82f6",
-  "#ec4899",
-  "#14b8a6",
+  "#7a3038",
+  "#3f6b4a",
+  "#8a5a2b",
+  "#9a3b4a",
+  "#4d5e4a",
+  "#a15c38",
 ];
 
 export type LatLng = [number, number];

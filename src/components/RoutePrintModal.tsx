@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, Fragment } from "react";
+import { useEffect, useMemo, useRef, useState, Fragment } from "react";
 import type { RoutePlan, Segment, Stop } from "@shared/types";
 import { DRIVER_BREAK_MINUTES } from "@shared/constants";
 import { formatDateTime, formatDurationMinutes } from "@shared/timeFormat";
+import { formatDeliveryDriver, stopListTitle } from "@shared/orderLines";
 import { generateRoutePdf } from "../lib/generateRoutePdf";
 import { generatePrintableHtml } from "../lib/printableHtml";
 import ContactDisplay from "./ContactDisplay";
@@ -11,6 +12,7 @@ interface RoutePrintModalProps {
   segment: Segment;
   stops: Stop[];
   onClose: () => void;
+  onDeliveryDriverChange?: (segmentId: string, name: string, phone: string) => Promise<void> | void;
 }
 
 export default function RoutePrintModal({
@@ -18,12 +20,44 @@ export default function RoutePrintModal({
   segment,
   stops,
   onClose,
+  onDeliveryDriverChange,
 }: RoutePrintModalProps) {
+  const savedDriver = plan.deliveryDrivers?.[segment.id];
+  const [driverName, setDriverName] = useState(savedDriver?.name ?? "");
+  const [driverPhone, setDriverPhone] = useState(savedDriver?.phone ?? "");
+  const [driverError, setDriverError] = useState<string | null>(null);
   const [downloaded, setDownloaded] = useState(false);
   const [printHtmlUrl, setPrintHtmlUrl] = useState<string | null>(null);
   const [printNotice, setPrintNotice] = useState<string | null>(null);
   const [showEtas, setShowEtas] = useState(false);
   const didAutoDownload = useRef(false);
+
+  const manifestPlan = useMemo(() => {
+    const name = driverName.trim();
+    const phone = driverPhone.trim();
+    const deliveryDrivers = { ...(plan.deliveryDrivers ?? {}) };
+    if (!name && !phone) delete deliveryDrivers[segment.id];
+    else deliveryDrivers[segment.id] = { name, phone };
+    return {
+      ...plan,
+      deliveryDrivers: Object.keys(deliveryDrivers).length > 0 ? deliveryDrivers : undefined,
+    };
+  }, [plan, segment.id, driverName, driverPhone]);
+  const driverLine = formatDeliveryDriver(manifestPlan.deliveryDrivers?.[segment.id]);
+
+  async function persistDriver() {
+    if (!onDeliveryDriverChange) return;
+    const name = driverName.trim();
+    const phone = driverPhone.trim();
+    const saved = plan.deliveryDrivers?.[segment.id];
+    if ((saved?.name ?? "") === name && (saved?.phone ?? "") === phone) return;
+    setDriverError(null);
+    try {
+      await onDeliveryDriverChange(segment.id, name, phone);
+    } catch (e) {
+      setDriverError(e instanceof Error ? e.message : "Failed to save driver");
+    }
+  }
 
   const v = segment.validation;
   const breakAfterStopId =
@@ -37,7 +71,7 @@ export default function RoutePrintModal({
     let nextPdfUrl: string | null = null;
 
     try {
-      const html = generatePrintableHtml(plan, segment, stops, { includeEtas: showEtas });
+      const html = generatePrintableHtml(manifestPlan, segment, stops, { includeEtas: showEtas });
       const blob = new Blob([html], { type: "text/html;charset=utf-8" });
       htmlUrl = URL.createObjectURL(blob);
       setPrintHtmlUrl(htmlUrl);
@@ -47,7 +81,7 @@ export default function RoutePrintModal({
 
     try {
       const shouldDownload = !didAutoDownload.current;
-      const res = generateRoutePdf(plan, segment, stops, {
+      const res = generateRoutePdf(manifestPlan, segment, stops, {
         autoDownload: shouldDownload,
         includeEtas: showEtas,
       });
@@ -64,7 +98,7 @@ export default function RoutePrintModal({
       if (htmlUrl) URL.revokeObjectURL(htmlUrl);
       if (nextPdfUrl) URL.revokeObjectURL(nextPdfUrl);
     };
-  }, [plan, segment, stops, showEtas]);
+  }, [manifestPlan, segment, stops, showEtas]);
 
   // Handle ESC key
   useEffect(() => {
@@ -76,13 +110,15 @@ export default function RoutePrintModal({
   }, [onClose]);
 
   const handleDownload = () => {
-    generateRoutePdf(plan, segment, stops, { autoDownload: true, includeEtas: showEtas });
+    void persistDriver();
+    generateRoutePdf(manifestPlan, segment, stops, { autoDownload: true, includeEtas: showEtas });
     setDownloaded(true);
   };
 
   const handlePrint = () => {
+    void persistDriver();
     try {
-      const html = generatePrintableHtml(plan, segment, stops, { includeEtas: showEtas });
+      const html = generatePrintableHtml(manifestPlan, segment, stops, { includeEtas: showEtas });
       const blob = new Blob([html], { type: "text/html;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       setPrintHtmlUrl(url);
@@ -169,6 +205,32 @@ export default function RoutePrintModal({
           </div>
         </div>
 
+        <div className="route-print-modal__driver">
+          <label>
+            Driver name
+            <input
+              type="text"
+              value={driverName}
+              maxLength={80}
+              placeholder="Name"
+              onChange={(e) => setDriverName(e.target.value)}
+              onBlur={() => void persistDriver()}
+            />
+          </label>
+          <label>
+            Phone
+            <input
+              type="tel"
+              value={driverPhone}
+              maxLength={40}
+              placeholder="Phone number"
+              onChange={(e) => setDriverPhone(e.target.value)}
+              onBlur={() => void persistDriver()}
+            />
+          </label>
+          {driverError && <p className="route-print-modal__driver-error">{driverError}</p>}
+        </div>
+
         {printNotice === "print-opened" && (
           <div className="route-print-modal__notice route-print-modal__notice--success">
             ✓ Print window opened in a new tab. If the print prompt didn&apos;t appear automatically, click &quot;Print Manifest&quot; in the new tab.
@@ -205,6 +267,7 @@ export default function RoutePrintModal({
               <p className="route-print-sheet__meta">
                 Depot: {plan.depot.address}, {plan.depot.city} · Printed {formatDateTime(new Date())}
               </p>
+              {driverLine && <p className="route-print-sheet__meta route-print-sheet__driver-line">{driverLine}</p>}
               <p className="route-print-sheet__meta route-print-sheet__locked">
                 {plan.status === "locked" ? "LOCKED ROUTE · " : ""}
                 {v.departureTime ? `Depart: ${v.departureTime}` : ""}
@@ -213,7 +276,7 @@ export default function RoutePrintModal({
               </p>
               {breakAfterStop && (
                 <p className="route-print-segment__break route-print-sheet__preview-break">
-                  Driver break ({DRIVER_BREAK_MINUTES} min) after {breakAfterStop.customerName}
+                  Driver break ({DRIVER_BREAK_MINUTES} min) after {stopListTitle(breakAfterStop)}
                 </p>
               )}
             </header>
@@ -239,7 +302,7 @@ export default function RoutePrintModal({
                     <Fragment key={stop.id}>
                       <tr className="route-print-stop">
                         <td style={{ textAlign: "center", fontWeight: "bold" }}>{idx + 1}</td>
-                        <td style={{ fontWeight: 600 }}>{stop.customerName}</td>
+                        <td style={{ fontWeight: 600 }}>{stopListTitle(stop)}</td>
                         <td className="route-print-table__address">
                           {stop.address}, {stop.city}
                         </td>

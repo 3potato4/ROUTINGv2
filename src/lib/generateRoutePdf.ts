@@ -3,6 +3,7 @@ import autoTable from "jspdf-autotable";
 import type { RoutePlan, Segment, Stop } from "@shared/types";
 import { DRIVER_BREAK_MINUTES } from "@shared/constants";
 import { formatDateTime, formatDurationMinutes } from "@shared/timeFormat";
+import { formatDeliveryDriver, stopListTitle } from "@shared/orderLines";
 
 export function generateRoutePdf(
   plan: RoutePlan,
@@ -26,6 +27,7 @@ export function generateRoutePdf(
   const breakAfterStop = breakAfterStopId
     ? stops.find((s) => s.id === breakAfterStopId)
     : undefined;
+  const driverLine = formatDeliveryDriver(plan.deliveryDrivers?.[segment.id]);
 
   // Header Banner
   doc.setFont("helvetica", "bold");
@@ -44,20 +46,29 @@ export function generateRoutePdf(
   const metaLine2 = `Depot: ${plan.depot.address}, ${plan.depot.city}  |  Printed: ${formatDateTime(new Date())}`;
   doc.text(metaLine1, 40, 82);
   doc.text(metaLine2, 40, 95);
+  let headerBottom = 103;
+  if (driverLine) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(30, 41, 59);
+    doc.text(driverLine, 40, 110);
+    headerBottom = 118;
+  }
 
   // Divider line
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(1);
-  doc.line(40, 103, 572, 103);
+  doc.line(40, headerBottom, 572, headerBottom);
 
   // Summary Metrics Box
+  const summaryTop = headerBottom + 8;
   doc.setFillColor(248, 250, 252);
-  doc.roundedRect(40, 110, 532, 42, 4, 4, "F");
+  doc.roundedRect(40, summaryTop, 532, 42, 4, 4, "F");
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
   doc.setTextColor(51, 65, 85);
-  doc.text(`Stops: ${v.stopCount}    Total Miles: ${v.totalMiles} mi`, 50, 126);
+  doc.text(`Stops: ${v.stopCount}    Total Miles: ${v.totalMiles} mi`, 50, summaryTop + 16);
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
@@ -70,15 +81,15 @@ export function generateRoutePdf(
     v.completionTime ? `Done by: ${v.completionTime}` : null,
     v.totalRouteMinutes ? `Total Route: ${formatDurationMinutes(v.totalRouteMinutes)}` : null,
   ].filter(Boolean).join("    |    ");
-  doc.text(timeInfo || "Standard schedule", 50, 142);
+  doc.text(timeInfo || "Standard schedule", 50, summaryTop + 32);
 
-  let startY = 162;
+  let startY = summaryTop + 52;
 
   if (breakAfterStop) {
     doc.setFont("helvetica", "italic");
     doc.setFontSize(8.5);
     doc.setTextColor(180, 83, 9);
-    doc.text(`* Scheduled ${DRIVER_BREAK_MINUTES}-min driver break after stop: ${breakAfterStop.customerName}`, 40, startY);
+    doc.text(`* Scheduled ${DRIVER_BREAK_MINUTES}-min driver break after stop: ${stopListTitle(breakAfterStop)}`, 40, startY);
     startY += 14;
   }
 
@@ -92,7 +103,7 @@ export function generateRoutePdf(
         : "—";
     const row: Array<string | number> = [
       idx + 1,
-      stop.customerName,
+      stopListTitle(stop),
       `${stop.address}, ${stop.city}`,
       contact,
     ];
@@ -138,17 +149,17 @@ export function generateRoutePdf(
     columnStyles: includeEtas
       ? {
           0: { cellWidth: 22, halign: "center" },
-          1: { cellWidth: 120, fontStyle: "bold" },
+          1: { cellWidth: 150, fontStyle: "bold" },
           2: { cellWidth: 130 },
-          3: { cellWidth: 90 },
-          4: { cellWidth: 50, halign: "center", fontStyle: "bold" },
+          3: { cellWidth: 80 },
+          4: { cellWidth: 48, halign: "center", fontStyle: "bold" },
           5: { cellWidth: "auto" },
         }
       : {
           0: { cellWidth: 22, halign: "center" },
-          1: { cellWidth: 130, fontStyle: "bold" },
+          1: { cellWidth: 160, fontStyle: "bold" },
           2: { cellWidth: 145 },
-          3: { cellWidth: 100 },
+          3: { cellWidth: 90 },
           4: { cellWidth: "auto" },
         },
     didParseCell: (data) => {

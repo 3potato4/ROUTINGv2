@@ -1,6 +1,7 @@
 import type { RoutePlan, Segment, Stop } from "@shared/types";
 import { DRIVER_BREAK_MINUTES } from "@shared/constants";
 import { formatDateTime, formatDurationMinutes } from "@shared/timeFormat";
+import { formatDeliveryDriver, stopListTitle } from "@shared/orderLines";
 
 function escapeHtml(str: string | undefined | null): string {
   if (!str) return "";
@@ -20,6 +21,7 @@ export function generatePrintableHtml(
 ): string {
   const includeEtas = options?.includeEtas !== false;
   const v = segment.validation;
+  const driverLine = formatDeliveryDriver(plan.deliveryDrivers?.[segment.id]);
   const breakAfterStopId =
     v.driverBreakAfterStopId ?? plan.driverBreakAfterStop?.[segment.id];
   const breakAfterStop = breakAfterStopId
@@ -36,7 +38,7 @@ export function generatePrintableHtml(
       const stopRow = `
         <tr class="stop-row">
           <td class="col-num">${idx + 1}</td>
-          <td class="col-name"><strong>${escapeHtml(stop.customerName)}</strong></td>
+          <td class="col-name"><strong>${escapeHtml(stopListTitle(stop))}</strong></td>
           <td class="col-addr">${escapeHtml(stop.address)}, ${escapeHtml(stop.city)}</td>
           <td class="col-contact">${contactInfo || "—"}</td>
           ${
@@ -186,6 +188,11 @@ export function generatePrintableHtml(
     .summary-item strong {
       color: #0f172a;
     }
+    .driver-line {
+      font-size: 13px;
+      color: #0f172a;
+      margin-top: 2px;
+    }
     .break-note {
       color: #b45309;
       font-style: italic;
@@ -214,7 +221,7 @@ export function generatePrintableHtml(
       font-size: 10.5px;
     }
     .col-num { width: 26px; text-align: center; }
-    .col-name { width: 22%; }
+    .col-name { width: 24%; }
     .col-addr { width: 24%; }
     .col-contact { width: 17%; }
     .col-eta { width: 50px; text-align: center; }
@@ -264,6 +271,7 @@ export function generatePrintableHtml(
       ${segment.endLocation === "overnight" ? "<span>Overnight Route</span>" : ""}
       ${segment.startLocation === "overnight" ? "<span>Continues from Overnight</span>" : ""}
     </div>
+    ${driverLine ? `<div class="meta-row driver-line"><strong>${escapeHtml(driverLine)}</strong></div>` : ""}
   </header>
 
   <div class="summary-box">
@@ -274,7 +282,7 @@ export function generatePrintableHtml(
     ${v.totalRouteMinutes ? `<div class="summary-item">Total Route Time: <strong>${escapeHtml(formatDurationMinutes(v.totalRouteMinutes))}</strong></div>` : ""}
   </div>
 
-  ${breakAfterStop ? `<div class="break-note">* Scheduled ${DRIVER_BREAK_MINUTES}-min driver break after stop: ${escapeHtml(breakAfterStop.customerName)}</div>` : ""}
+  ${breakAfterStop ? `<div class="break-note">* Scheduled ${DRIVER_BREAK_MINUTES}-min driver break after stop: ${escapeHtml(stopListTitle(breakAfterStop))}</div>` : ""}
 
   ${
     stops.length === 0

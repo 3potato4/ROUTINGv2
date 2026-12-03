@@ -143,6 +143,95 @@ function firstStopArrivalMinutesFor(
   return undefined;
 }
 
+export function orderStopId(order: { id: string }, additional: boolean, customerId: string): string {
+  return additional ? `stop-${order.id}` : `stop-${customerId}`;
+}
+
+function additionalOrderLabel(sequence: number): string {
+  return `ORDER ${sequence}`;
+}
+
+export function stopForAccountOrder(
+  customer: {
+    id: string;
+    name: string;
+    address: string;
+    city: string;
+    territoryId: string;
+    lat: number;
+    lng: number;
+    contactName: string;
+    contactPhone: string;
+    deliveryInstructions: string;
+  },
+  order: Order,
+  additional: boolean,
+  orderSequence?: number
+): Stop {
+  const sequence = additional && orderSequence && orderSequence > 1 ? orderSequence : undefined;
+  return {
+    id: orderStopId(order, additional, customer.id),
+    customerId: customer.id,
+    customerName: customer.name,
+    address: customer.address,
+    city: customer.city,
+    territoryId: customer.territoryId,
+    cycleId: order.cycleId,
+    cases: additional ? 0 : order.cases,
+    additionalOrder: additional || undefined,
+    ...(sequence ? { orderSequence: sequence } : {}),
+    orderLines: additional
+      ? [{ id: order.id, cases: 0, label: sequence ? additionalOrderLabel(sequence) : "Additional order" }]
+      : [{ id: order.id, cases: order.cases, ...(order.label ? { label: order.label } : {}) }],
+    lat: customer.lat,
+    lng: customer.lng,
+    orderIds: [order.id],
+    contactName: customer.contactName,
+    contactPhone: customer.contactPhone,
+    deliveryInstructions: customer.deliveryInstructions,
+  };
+}
+
+/** Keep extra orders directly under the account they belong to. */
+export function orderWithAdditionalStops(stops: Stop[]): Stop[] {
+  const extras = new Map<string, Stop[]>();
+  const primaries: Stop[] = [];
+  const seen = new Set<string>();
+  for (const stop of stops) {
+    if (seen.has(stop.id)) continue;
+    seen.add(stop.id);
+    if (stop.additionalOrder) {
+      const list = extras.get(stop.customerId) ?? [];
+      list.push(stop);
+      extras.set(stop.customerId, list);
+    } else {
+      primaries.push(stop);
+    }
+  }
+  const out: Stop[] = [];
+  const emitted = new Set<string>();
+  for (const stop of primaries) {
+    out.push(stop);
+    emitted.add(stop.id);
+    let sequence = 2;
+    for (const extra of extras.get(stop.customerId) ?? []) {
+      if (emitted.has(extra.id)) continue;
+      extra.orderSequence = sequence;
+      extra.orderLines = [
+        {
+          id: extra.orderLines?.[0]?.id ?? extra.orderIds[0] ?? extra.id,
+          cases: 0,
+          label: additionalOrderLabel(sequence),
+        },
+      ];
+      sequence += 1;
+      out.push(extra);
+      emitted.add(extra.id);
+    }
+  }
+  return out;
+}
+
 export function ordersToStops(orders: Order[]): Stop[] {
   const byCustomer = new Map<string, Order[]>();
   for (const order of orders) {
@@ -155,21 +244,8 @@ export function ordersToStops(orders: Order[]): Stop[] {
   for (const [customerId, customerOrders] of byCustomer) {
     const customer = getCustomerById(customerId);
     if (!customer) continue;
-    stops.push({
-      id: `stop-${customerId}`,
-      customerId,
-      customerName: customer.name,
-      address: customer.address,
-      city: customer.city,
-      territoryId: customer.territoryId,
-      cycleId: customerOrders[0].cycleId,
-      cases: customerOrders.reduce((s, o) => s + o.cases, 0),
-      lat: customer.lat,
-      lng: customer.lng,
-      orderIds: customerOrders.map((o) => o.id),
-      contactName: customer.contactName,
-      contactPhone: customer.contactPhone,
-      deliveryInstructions: customer.deliveryInstructions,
+    customerOrders.forEach((order, index) => {
+      stops.push(stopForAccountOrder(customer, order, index > 0, index + 1));
     });
   }
   return stops;
@@ -244,6 +320,7 @@ function routeDistanceMiles(
   let total = 0;
   let cur = start;
   for (const s of stops) {
+    if (s.additionalOrder) continue;
     total += matrix.getDistanceMiles(cur, stopPoint(s));
     cur = stopPoint(s);
   }
@@ -372,9 +449,18 @@ export function optimizeStopOrder(
   matrix: TravelMatrix,
   priorityFilter?: (stop: Stop) => boolean
 ): Stop[] {
-  if (stops.length <= 1) return [...stops];
+  const primaries = stops.filter((stop) => !stop.additionalOrder);
+  if (primaries.length <= 1) return orderWithAdditionalStops(stops);
   const start: GeoPoint = { lat: startLat, lng: startLng };
-  return optimizeStopOrderFrom(stops, start, depot, returnToDepot, matrix, priorityFilter);
+  const ordered = optimizeStopOrderFrom(
+    primaries,
+    start,
+    depot,
+    returnToDepot,
+    matrix,
+    priorityFilter
+  );
+  return orderWithAdditionalStops([...ordered, ...stops.filter((stop) => stop.additionalOrder)]);
 }
 
 function assignStopsToTrucks(
@@ -458,8 +544,10 @@ interface LegSimulation {
 
 function serviceMinutesForStop(
   stopId: string,
-  serviceOverrides?: Record<string, number>
+  serviceOverrides?: Record<string, number>,
+  stop?: Stop
 ): number {
+  if (stop?.additionalOrder) return 0;
   const override = serviceOverrides?.[stopId];
   if (override != null && !Number.isNaN(override)) {
     return Math.max(SERVICE_MINUTES_PER_STOP, Math.round(override));
@@ -550,6 +638,7 @@ function simulateLeg(
   const departureTime = skipDriveToFirstStop
     ? firstArrival
     : firstArrival - travelToFirstMinutes;
+  let lastArrival = firstArrival;
 
   const orderedStops = stopIds
     .map((id) => stopMap.get(id))
@@ -558,6 +647,7 @@ function simulateLeg(
   let totalMiles = routeDistanceMiles(orderedStops, start, returnToDepot, depot, matrix);
   let t = firstArrival;
   stopEtas[stopIds[0]] = formatTime(firstArrival);
+  lastArrival = firstArrival;
   if (firstArrival > winEnd) {
     errors.push(
       `${first.customerName}: ETA ${formatTime(firstArrival)} is after ${formatTimeOfDay(windowEnd)}`
@@ -572,7 +662,7 @@ function simulateLeg(
       `First stop at ${formatTime(firstArrival)} is before the default ${formatTimeOfDay(windowStart)} window start`
     );
   }
-  t += serviceMinutesForStop(stopIds[0], serviceOverrides);
+  t += serviceMinutesForStop(stopIds[0], serviceOverrides, first);
   if (breakAfterStopIndex === 0) {
     t += DRIVER_BREAK_MINUTES;
   }
@@ -583,6 +673,11 @@ function simulateLeg(
     const stopId = stopIds[i];
     const stop = stopMap.get(stopId);
     if (!stop) continue;
+    if (stop.additionalOrder) {
+      stopDriveMinutes[stopId] = 0;
+      stopEtas[stopId] = formatTime(lastArrival);
+      continue;
+    }
     const driveMinutes = scheduleDriveMinutes(
       driveMinutesForStop(
         stopId,
@@ -596,13 +691,14 @@ function simulateLeg(
     stopDriveMinutes[stopId] = driveMinutes;
     totalDriveMinutes += driveMinutes;
     t += driveMinutes;
+    lastArrival = t;
     if (t > winEnd) {
       errors.push(`${stop.customerName}: ETA ${formatTime(t)} is after ${formatTimeOfDay(windowEnd)}`);
     } else if (t > winEnd - 30) {
       warnings.push(`${stop.customerName}: tight window (ETA ${formatTime(t)})`);
     }
     stopEtas[stopId] = formatTime(t);
-    t += serviceMinutesForStop(stopId, serviceOverrides);
+    t += serviceMinutesForStop(stopId, serviceOverrides, stop);
     if (breakAfterStopIndex === i) {
       t += DRIVER_BREAK_MINUTES;
     }
@@ -1595,7 +1691,9 @@ export async function buildRoutePlan(
   if (!cycle) throw new Error(`Unknown cycle: ${cycleId}`);
 
   const eligible = orders.filter((o) => isOrderEligible(o, cycle, referenceDate));
-  const stops = ordersToStops(eligible);
+  const expandedStops = ordersToStops(eligible);
+  const additionalStops = expandedStops.filter((stop) => stop.additionalOrder);
+  const stops = expandedStops.filter((stop) => !stop.additionalOrder);
   const stopMap = new Map(stops.map((s) => [s.id, s]));
 
   const deliveryDate = deliveryDateForCycle(referenceDate, cycle);
@@ -1688,6 +1786,10 @@ export async function buildRoutePlan(
     );
   }
 
+  segmentGroups = segmentGroups.map((group) =>
+    orderWithAdditionalStops([...group, ...additionalStops])
+  );
+
   const orderedIds = segmentGroups.flat().map((s) => s.id);
 
   const segments: Segment[] = segmentGroups.map((group, idx) => {
@@ -1729,7 +1831,7 @@ export async function buildRoutePlan(
     deliveryDate,
     depot: SCRANTON_DEPOT,
     segments,
-    allStops: stops,
+    allStops: [...stops, ...additionalStops],
     status: "draft",
     travelTimeSource: matrix.source,
     manualTruckAssignment: cycle.manualTruckAssignment,
@@ -1808,10 +1910,23 @@ export async function applySegmentStops(
   travelMatrix?: TravelMatrix
 ): Promise<RoutePlan> {
   const matrix = resolveMatrix(SCRANTON_DEPOT, plan.allStops, travelMatrix);
+  const stopMap = new Map(plan.allStops.map((stop) => [stop.id, stop]));
+  const extras = plan.allStops.filter((stop) => stop.additionalOrder);
+  const clustered = plan.segments.map((seg) => {
+    const override = segmentStops.find((s) => s.segmentId === seg.id);
+    const listed = (override?.stops ?? seg.stops)
+      .map((assignment) => stopMap.get(assignment.stopId))
+      .filter((stop): stop is Stop => !!stop);
+    const ordered = orderWithAdditionalStops([...listed, ...extras]);
+    return {
+      segmentId: seg.id,
+      stops: ordered.map((stop, index) => ({ stopId: stop.id, position: index })),
+    };
+  });
   const updatedSegments = applyMultiDaySegmentMeta(
     plan,
     plan.segments.map((seg) => {
-      const override = segmentStops.find((s) => s.segmentId === seg.id);
+      const override = clustered.find((s) => s.segmentId === seg.id);
       const stops = (override?.stops ?? seg.stops).map((s, i) => ({ ...s, position: i }));
       return { ...seg, stops };
     })
@@ -2459,6 +2574,7 @@ function stripSegmentPlanOverrides(plan: RoutePlan, segmentId: string): RoutePla
     serviceMinuteOverrides: strip(plan.serviceMinuteOverrides),
     firstStopTimeOverrides: strip(plan.firstStopTimeOverrides),
     driverBreakAfterStop: strip(plan.driverBreakAfterStop),
+    deliveryDrivers: strip(plan.deliveryDrivers),
   };
 }
 

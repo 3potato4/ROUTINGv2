@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import { DRIVER_BREAK_MINUTES } from "@shared/constants";
 import type { BatchSummary, RoutePlan, Stop } from "@shared/types";
 import { formatDateTime } from "@shared/timeFormat";
+import { formatDeliveryDriver, stopListTitle } from "@shared/orderLines";
 import ContactDisplay from "./ContactDisplay";
 
 interface RoutePrintSheetProps {
@@ -25,6 +26,7 @@ export default function RoutePrintSheet({ plan, batch }: RoutePrintSheetProps) {
         const breakAfterStop = breakAfterStopId
           ? stops.find((s) => s.id === breakAfterStopId)
           : undefined;
+        const driverLine = formatDeliveryDriver(plan.deliveryDrivers?.[segment.id]);
 
         return (
           <section
@@ -52,6 +54,9 @@ export default function RoutePrintSheet({ plan, batch }: RoutePrintSheetProps) {
               <p className="route-print-sheet__meta route-print-sheet__locked">
                 {plan.status === "locked" ? "LOCKED ROUTE · " : ""}Printed {printedAt}
               </p>
+              {driverLine && (
+                <p className="route-print-sheet__meta route-print-sheet__driver-line">{driverLine}</p>
+              )}
             </header>
 
             <div className="route-print-segment__head">
@@ -70,7 +75,7 @@ export default function RoutePrintSheet({ plan, batch }: RoutePrintSheetProps) {
               </p>
               {breakAfterStop && (
                 <p className="route-print-segment__break">
-                  Driver break ({DRIVER_BREAK_MINUTES} min) after {breakAfterStop.customerName}
+                  Driver break ({DRIVER_BREAK_MINUTES} min) after {stopListTitle(breakAfterStop)}
                 </p>
               )}
               {segment.startLocation === "overnight" && (
@@ -100,7 +105,7 @@ export default function RoutePrintSheet({ plan, batch }: RoutePrintSheetProps) {
                     <Fragment key={stop.id}>
                       <tr className="route-print-stop">
                         <td>{idx + 1}</td>
-                        <td>{stop.customerName}</td>
+                        <td>{stopListTitle(stop)}</td>
                         <td className="route-print-table__address">
                           {stop.address}, {stop.city}
                         </td>

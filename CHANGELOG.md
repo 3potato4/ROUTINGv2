@@ -2,6 +2,14 @@
 
 All shipped updates are labeled **V.#** (consecutive integers). Bump `shared/releaseVersion.ts` and add a section here on each release.
 
+## V.4
+
+- Additional orders add a stop box under the account (ORDER 2, ORDER 3, …) with zero drive and service time.
+- Delivery manifest drops the Orders column and uses the same stop name as the route list.
+- Driver name and phone on each truck or day’s manifest.
+- Cream and burgundy colors aligned with the account health app.
+- Run day menus wide enough for the full weekday name.
+
 ## V.3
 
 - Delivery manifest **Show ETAs** toggle (preview, print sheet, and PDF). Off by default.

@@ -44,6 +44,8 @@ interface RouteViewProps {
   onAssignDay?: (stopId: string, targetSegmentId: string) => void;
   onDeliveryInstructionsChange?: (stopId: string, instructions: string) => void;
   onContactChange?: (stopId: string, contactName: string, contactPhone: string) => void;
+  onDeliveryDriverChange?: (segmentId: string, name: string, phone: string) => Promise<void> | void;
+  onAccountOrdersUpdated?: (plan: RoutePlan | null) => void;
   mapGeometryRefreshKey: number;
   trafficRefreshPending?: boolean;
   refreshingTraffic?: boolean;
@@ -83,6 +85,8 @@ export default function RouteView({
   onAssignDay,
   onDeliveryInstructionsChange,
   onContactChange,
+  onDeliveryDriverChange,
+  onAccountOrdersUpdated,
   mapGeometryRefreshKey,
   trafficRefreshPending,
   refreshingTraffic,
@@ -143,6 +147,8 @@ export default function RouteView({
         onAssignDay={onAssignDay}
         onDeliveryInstructionsChange={onDeliveryInstructionsChange}
         onContactChange={onContactChange}
+        onDeliveryDriverChange={onDeliveryDriverChange}
+        onAccountOrdersUpdated={onAccountOrdersUpdated}
       />
     </div>
   );

@@ -140,6 +140,40 @@ export async function addOrderSelections(
   return data;
 }
 
+export async function addAccountOrder(
+  customerId: string
+): Promise<{ customer: CustomerListItem; plan: RoutePlan | null }> {
+  const res = await fetch(`${API}/customers/${encodeURIComponent(customerId)}/orders`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    customer?: CustomerListItem;
+    plan?: RoutePlan | null;
+    error?: string;
+  };
+  if (!res.ok || !data.customer) {
+    throw new Error(data.error ?? "Failed to add order");
+  }
+  return { customer: data.customer, plan: data.plan ?? null };
+}
+
+export async function removeAccountOrder(
+  orderId: string
+): Promise<{ customer: CustomerListItem; plan: RoutePlan | null }> {
+  const res = await fetch(`${API}/orders/${encodeURIComponent(orderId)}`, { method: "DELETE" });
+  const data = (await res.json().catch(() => ({}))) as {
+    customer?: CustomerListItem;
+    plan?: RoutePlan | null;
+    error?: string;
+  };
+  if (!res.ok || !data.customer) {
+    throw new Error(data.error ?? "Failed to remove order");
+  }
+  return { customer: data.customer, plan: data.plan ?? null };
+}
+
 export async function removeOrderForCustomer(customerId: string): Promise<CustomerUploadSummary> {
   const res = await fetch(`${API}/orders/customer/${encodeURIComponent(customerId)}`, {
     method: "DELETE",
@@ -302,6 +336,24 @@ export async function setStopDriveTime(
   if (!res.ok) {
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(data.error ?? "Failed to update drive time");
+  }
+  return res.json();
+}
+
+export async function setDeliveryDriver(
+  cycleId: string,
+  segmentId: string,
+  name: string,
+  phone: string
+): Promise<RoutePlan> {
+  const res = await fetch(`${API}/routes/${encodeURIComponent(cycleId)}/delivery-driver`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ segmentId, name, phone }),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? "Failed to save driver");
   }
   return res.json();
 }
