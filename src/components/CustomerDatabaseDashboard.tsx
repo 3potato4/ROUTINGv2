@@ -12,6 +12,7 @@ import type { CustomerListItem, CustomerUploadSummary, RoutePlan, TerritoryCycle
 import {
   defaultCycleForTerritory,
   defaultRouteAmong,
+  majorityRouteId,
   routeOptionsForPicker,
 } from "../lib/deliveryRoutes";
 import ContactDisplay from "./ContactDisplay";
@@ -58,7 +59,7 @@ function customerSortValue(customer: CustomerListItem, column: CustomerSortColum
 
 interface CustomerDatabaseDashboardProps {
   refreshKey?: number;
-  /** Route tab selected on the Routing view — used as default when adding orders. */
+  /** Route tab selected on the Routing view — used when none of the selected accounts are on a route. */
   defaultRouteCycleId?: string | null;
   onUploadComplete?: () => void;
   /** Optional route id when accounts were just added to that delivery route. */
@@ -189,10 +190,12 @@ export default function CustomerDatabaseDashboard({
     return (cycleId?: string) => (cycleId ? byId.get(cycleId) ?? "—" : "—");
   }, [deliveryRoutes]);
 
-  const selectedForPrint = useMemo(
+  const selectedAccounts = useMemo(
     () => customers.filter((c) => selection[c.id]?.selected),
     [customers, selection]
   );
+
+  const selectedForPrint = selectedAccounts;
 
   const printCustomers = useMemo(
     () => (selectedForPrint.length > 0 ? selectedForPrint : filtered),
@@ -223,11 +226,13 @@ export default function CustomerDatabaseDashboard({
   }
 
   useEffect(() => {
-    if (selectedCount === 0) {
+    if (selectedAccounts.length === 0) {
       setTargetRouteId("");
       return;
     }
     setTargetRouteId((prev) => {
+      const majority = majorityRouteId(selectedAccounts, routeOptions, prev);
+      if (majority) return majority;
       if (prev && routeOptions.some((r) => r.id === prev)) return prev;
       if (defaultRouteCycleId && routeOptions.some((r) => r.id === defaultRouteCycleId)) {
         return defaultRouteCycleId;
@@ -236,7 +241,7 @@ export default function CustomerDatabaseDashboard({
       if (nearest) return nearest;
       return prev;
     });
-  }, [selectedCount, routeOptions, defaultRouteCycleId]);
+  }, [selectedAccounts, routeOptions, defaultRouteCycleId]);
 
   const selectedAnyCount = useMemo(
     () => customers.filter((c) => selection[c.id]?.selected).length,

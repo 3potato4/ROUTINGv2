@@ -51,6 +51,28 @@ export function defaultCycleForTerritory(
   return nearest?.cycle ?? 1;
 }
 
+/** Route shared by the most selected accounts that are already on a route. Ties keep `preferId` when it is one of the leaders. */
+export function majorityRouteId(
+  accounts: Pick<CustomerListItem, "hasOrder" | "orderCycleId">[],
+  options: { id: string }[],
+  preferId?: string
+): string | null {
+  const valid = new Set(options.map((option) => option.id));
+  const counts = new Map<string, number>();
+  for (const account of accounts) {
+    const id = account.hasOrder ? account.orderCycleId : undefined;
+    if (!id || !valid.has(id)) continue;
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  let best = 0;
+  for (const count of counts.values()) {
+    if (count > best) best = count;
+  }
+  if (best === 0) return null;
+  if (preferId && counts.get(preferId) === best) return preferId;
+  return options.find((option) => counts.get(option.id) === best)?.id ?? null;
+}
+
 export function defaultRouteAmong(
   cycles: TerritoryCycle[],
   referenceDate: Date = new Date()

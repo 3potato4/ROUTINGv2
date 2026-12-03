@@ -2,6 +2,11 @@
 
 All shipped updates are labeled **V.#** (consecutive integers). Bump `shared/releaseVersion.ts` and add a section here on each release.
 
+## V.5
+
+- The customer-database route menu defaults to the route shared by the most selected accounts.
+- Cooler, higher-contrast colors. The route board matches the sidebar, and stop cards are a lighter gray.
+
 ## V.4
 
 - Additional orders add a stop box under the account (ORDER 2, ORDER 3, …) with zero drive and service time.
