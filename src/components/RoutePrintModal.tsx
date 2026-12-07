@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, Fragment } from "react";
 import type { RoutePlan, Segment, Stop } from "@shared/types";
 import { DRIVER_BREAK_MINUTES } from "@shared/constants";
 import { formatDurationMinutes } from "@shared/timeFormat";
-import { accountRepLabel, repsOnStops } from "@shared/accountRepDirectory";
+import { accountRepLabel, manifestRepLabel, repsOnStops } from "@shared/accountRepDirectory";
 import { formatDeliveryDriver, stopListTitle } from "@shared/orderLines";
 import { generateRoutePdf } from "../lib/generateRoutePdf";
 import { generatePrintableHtml } from "../lib/printableHtml";
@@ -279,6 +279,13 @@ export default function RoutePrintModal({
                 Delivery {segment.deliveryDate} · {v.stopCount} stop
                 {v.stopCount !== 1 ? "s" : ""} · {v.totalMiles} mi
               </p>
+              {driverLine && <p className="route-print-sheet__meta route-print-sheet__driver-line">{driverLine}</p>}
+              <p className="route-print-sheet__meta route-print-sheet__locked">
+                {plan.status === "locked" ? "LOCKED ROUTE · " : ""}
+                {v.departureTime ? `Depart: ${v.departureTime}` : ""}
+                {v.completionTime ? ` · Done by: ${v.completionTime}` : ""}
+                {v.totalRouteMinutes ? ` · Total time: ${formatDurationMinutes(v.totalRouteMinutes)}` : ""}
+              </p>
               {sheetReps.length > 0 && (
                 <ul className="route-print-sheet__reps">
                   {sheetReps.map((rep) => (
@@ -289,13 +296,6 @@ export default function RoutePrintModal({
                   ))}
                 </ul>
               )}
-              {driverLine && <p className="route-print-sheet__meta route-print-sheet__driver-line">{driverLine}</p>}
-              <p className="route-print-sheet__meta route-print-sheet__locked">
-                {plan.status === "locked" ? "LOCKED ROUTE · " : ""}
-                {v.departureTime ? `Depart: ${v.departureTime}` : ""}
-                {v.completionTime ? ` · Done by: ${v.completionTime}` : ""}
-                {v.totalRouteMinutes ? ` · Total time: ${formatDurationMinutes(v.totalRouteMinutes)}` : ""}
-              </p>
               {breakAfterStop && (
                 <p className="route-print-segment__break route-print-sheet__preview-break">
                   Driver break ({DRIVER_BREAK_MINUTES} min) after {stopListTitle(breakAfterStop)}
@@ -335,7 +335,7 @@ export default function RoutePrintModal({
                             contactPhone={stop.contactPhone}
                           />
                         </td>
-                        <td>{stop.teamMembers || "—"}</td>
+                        <td>{manifestRepLabel(stop.teamMembers)}</td>
                         {showEtas && (
                           <td className="route-print-table__eta" style={{ textAlign: "center", fontWeight: "bold" }}>
                             {v.stopEtas[stop.id] ?? "—"}

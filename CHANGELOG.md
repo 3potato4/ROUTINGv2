@@ -2,6 +2,11 @@
 
 All shipped updates are labeled **V.#** (consecutive integers). Bump `shared/releaseVersion.ts` and add a section here on each release.
 
+## V.7
+
+- Manifests show each rep by first name only, without the last name or territory.
+- The rep name and phone sit under the depart time.
+
 ## V.6
 
 - Delivery dates follow the upcoming delivery weekday, including today.

@@ -13,7 +13,21 @@ export const ACCOUNT_REPS: AccountRepContact[] = [
 ];
 
 export function accountRepLabel(rep: AccountRepContact): string {
-  return `${rep.name} (${rep.territory})`;
+  return rep.name.split(/\s+/)[0] ?? rep.name;
+}
+
+/** First names only, for the manifest. Drops last names and territory labels. */
+export function manifestRepLabel(raw?: string): string {
+  const text = (raw ?? "").trim();
+  if (!text || text === "—") return "—";
+  const lower = text.toLowerCase();
+  const matched = ACCOUNT_REPS.filter((rep) => lower.includes(rep.name.toLowerCase()));
+  if (matched.length > 0) return matched.map(accountRepLabel).join(" and ");
+  const firstNames = text
+    .split(/\s+and\s+|\s*&\s*|,\s*|;\s*/i)
+    .map((part) => part.trim().split(/\s+/)[0] ?? "")
+    .filter(Boolean);
+  return firstNames.length > 0 ? firstNames.join(" and ") : "—";
 }
 
 /** Reps who have at least one account on this manifest, in roster order. */

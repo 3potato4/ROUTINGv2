@@ -3,7 +3,7 @@ import autoTable from "jspdf-autotable";
 import type { RoutePlan, Segment, Stop } from "@shared/types";
 import { DRIVER_BREAK_MINUTES } from "@shared/constants";
 import { formatDurationMinutes } from "@shared/timeFormat";
-import { accountRepLabel, repsOnStops } from "@shared/accountRepDirectory";
+import { accountRepLabel, manifestRepLabel, repsOnStops } from "@shared/accountRepDirectory";
 import { formatDeliveryDriver, stopListTitle } from "@shared/orderLines";
 
 export function generateRoutePdf(
@@ -46,18 +46,6 @@ export function generateRoutePdf(
   const metaLine1 = `Delivery Date: ${deliveryDate}  |  Status: ${plan.status.toUpperCase()}`;
   doc.text(metaLine1, 40, 82);
   let headerBottom = 90;
-  const sheetReps = repsOnStops(stops);
-  if (sheetReps.length > 0) {
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    doc.setTextColor(30, 41, 59);
-    for (const rep of sheetReps) {
-      headerBottom += 11;
-      doc.text(accountRepLabel(rep), 40, headerBottom);
-      doc.text(rep.phone, 200, headerBottom);
-    }
-    headerBottom += 4;
-  }
   if (driverLine) {
     headerBottom += 12;
     doc.setFont("helvetica", "bold");
@@ -96,6 +84,18 @@ export function generateRoutePdf(
   doc.text(timeInfo || "Standard schedule", 50, summaryTop + 32);
 
   let startY = summaryTop + 52;
+  const sheetReps = repsOnStops(stops);
+  if (sheetReps.length > 0) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(30, 41, 59);
+    for (const rep of sheetReps) {
+      doc.text(accountRepLabel(rep), 40, startY);
+      doc.text(rep.phone, 100, startY);
+      startY += 11;
+    }
+    startY += 4;
+  }
 
   if (breakAfterStop) {
     doc.setFont("helvetica", "italic");
@@ -118,7 +118,7 @@ export function generateRoutePdf(
       stopListTitle(stop),
       `${stop.address}, ${stop.city}`,
       contact,
-      stop.teamMembers || "—",
+      manifestRepLabel(stop.teamMembers),
     ];
     if (includeEtas) row.push(v.stopEtas[stop.id] ?? "—");
     row.push(stop.deliveryInstructions || "—");

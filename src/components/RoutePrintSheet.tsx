@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import { DRIVER_BREAK_MINUTES } from "@shared/constants";
 import type { BatchSummary, RoutePlan, Stop } from "@shared/types";
 import { formatDateTime } from "@shared/timeFormat";
-import { accountRepLabel, repsOnStops } from "@shared/accountRepDirectory";
+import { accountRepLabel, manifestRepLabel, repsOnStops } from "@shared/accountRepDirectory";
 import { formatDeliveryDriver, stopListTitle } from "@shared/orderLines";
 import { repForStop, useAccountReps } from "../lib/accountReps";
 import ContactDisplay from "./ContactDisplay";
@@ -47,16 +47,6 @@ export default function RoutePrintSheet({ plan, batch }: RoutePrintSheetProps) {
                 Delivery {segment.deliveryDate} · {v.stopCount} stop
                 {v.stopCount !== 1 ? "s" : ""}
               </p>
-              {sheetReps.length > 0 && (
-                <ul className="route-print-sheet__reps">
-                  {sheetReps.map((rep) => (
-                    <li key={rep.name}>
-                      <span>{accountRepLabel(rep)}</span>
-                      <span>{rep.phone}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
               <p className="route-print-sheet__meta">
                 {batch?.cutoffAt ? `Cutoff ${formatDateTime(batch.cutoffAt)} · ` : ""}
                 {segment.endLocation === "overnight"
@@ -87,6 +77,16 @@ export default function RoutePrintSheet({ plan, batch }: RoutePrintSheetProps) {
                   </>
                 )}
               </p>
+              {sheetReps.length > 0 && (
+                <ul className="route-print-sheet__reps">
+                  {sheetReps.map((rep) => (
+                    <li key={rep.name}>
+                      <span>{accountRepLabel(rep)}</span>
+                      <span>{rep.phone}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {breakAfterStop && (
                 <p className="route-print-segment__break">
                   Driver break ({DRIVER_BREAK_MINUTES} min) after {stopListTitle(breakAfterStop)}
@@ -130,7 +130,7 @@ export default function RoutePrintSheet({ plan, batch }: RoutePrintSheetProps) {
                             contactPhone={stop.contactPhone}
                           />
                         </td>
-                        <td>{repForStop(stop, reps)}</td>
+                        <td>{manifestRepLabel(repForStop(stop, reps))}</td>
                         <td className="route-print-table__eta">{v.stopEtas[stop.id] ?? "—"}</td>
                         <td className="route-print-table__instructions">
                           {stop.deliveryInstructions || "—"}

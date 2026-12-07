@@ -1,7 +1,7 @@
 import type { RoutePlan, Segment, Stop } from "@shared/types";
 import { DRIVER_BREAK_MINUTES } from "@shared/constants";
 import { formatDurationMinutes } from "@shared/timeFormat";
-import { accountRepLabel, repsOnStops } from "@shared/accountRepDirectory";
+import { accountRepLabel, manifestRepLabel, repsOnStops } from "@shared/accountRepDirectory";
 import { formatDeliveryDriver, stopListTitle } from "@shared/orderLines";
 
 function escapeHtml(str: string | undefined | null): string {
@@ -52,7 +52,7 @@ export function generatePrintableHtml(
           <td class="col-name"><strong>${escapeHtml(stopListTitle(stop))}</strong></td>
           <td class="col-addr">${escapeHtml(stop.address)}, ${escapeHtml(stop.city)}</td>
           <td class="col-contact">${contactInfo || "—"}</td>
-          <td class="col-rep">${escapeHtml(stop.teamMembers || "—")}</td>
+          <td class="col-rep">${escapeHtml(manifestRepLabel(stop.teamMembers))}</td>
           ${
             includeEtas
               ? `<td class="col-eta"><strong>${escapeHtml(v.stopEtas[stop.id] ?? "—")}</strong></td>`
@@ -296,7 +296,6 @@ export function generatePrintableHtml(
           }${segment.startLocation === "overnight" ? "<span>Continues from Overnight</span>" : ""}</div>`
         : ""
     }
-    ${repsHtml}
     ${driverLine ? `<div class="meta-row driver-line"><strong>${escapeHtml(driverLine)}</strong></div>` : ""}
   </header>
 
@@ -307,6 +306,8 @@ export function generatePrintableHtml(
     ${v.completionTime ? `<div class="summary-item">Done by: <strong>${escapeHtml(v.completionTime)}</strong></div>` : ""}
     ${v.totalRouteMinutes ? `<div class="summary-item">Total Route Time: <strong>${escapeHtml(formatDurationMinutes(v.totalRouteMinutes))}</strong></div>` : ""}
   </div>
+
+  ${repsHtml}
 
   ${breakAfterStop ? `<div class="break-note">* Scheduled ${DRIVER_BREAK_MINUTES}-min driver break after stop: ${escapeHtml(stopListTitle(breakAfterStop))}</div>` : ""}
 
