@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, Fragment } from "react";
 import type { RoutePlan, Segment, Stop } from "@shared/types";
 import { DRIVER_BREAK_MINUTES } from "@shared/constants";
-import { formatDateTime, formatDurationMinutes } from "@shared/timeFormat";
+import { formatDurationMinutes } from "@shared/timeFormat";
+import { accountRepLabel, repsOnStops } from "@shared/accountRepDirectory";
 import { formatDeliveryDriver, stopListTitle } from "@shared/orderLines";
 import { generateRoutePdf } from "../lib/generateRoutePdf";
 import { generatePrintableHtml } from "../lib/printableHtml";
+import { repForStop, useAccountReps } from "../lib/accountReps";
 import ContactDisplay from "./ContactDisplay";
 
 interface RoutePrintModalProps {
@@ -44,6 +46,18 @@ export default function RoutePrintModal({
     };
   }, [plan, segment.id, driverName, driverPhone]);
   const driverLine = formatDeliveryDriver(manifestPlan.deliveryDrivers?.[segment.id]);
+  const { reps, ready: repsReady } = useAccountReps();
+  const manifestStops = useMemo(
+    () =>
+      stops.map((stop) => {
+        const label = repForStop(stop, reps);
+        const teamMembers = label === "—" ? undefined : label;
+        if ((stop.teamMembers ?? undefined) === teamMembers) return stop;
+        return { ...stop, teamMembers };
+      }),
+    [stops, reps]
+  );
+  const sheetReps = repsOnStops(manifestStops);
 
   async function persistDriver() {
     if (!onDeliveryDriverChange) return;
@@ -67,11 +81,12 @@ export default function RoutePrintModal({
     : undefined;
 
   useEffect(() => {
+    if (!repsReady) return;
     let htmlUrl: string | null = null;
     let nextPdfUrl: string | null = null;
 
     try {
-      const html = generatePrintableHtml(manifestPlan, segment, stops, { includeEtas: showEtas });
+      const html = generatePrintableHtml(manifestPlan, segment, manifestStops, { includeEtas: showEtas });
       const blob = new Blob([html], { type: "text/html;charset=utf-8" });
       htmlUrl = URL.createObjectURL(blob);
       setPrintHtmlUrl(htmlUrl);
@@ -81,7 +96,7 @@ export default function RoutePrintModal({
 
     try {
       const shouldDownload = !didAutoDownload.current;
-      const res = generateRoutePdf(manifestPlan, segment, stops, {
+      const res = generateRoutePdf(manifestPlan, segment, manifestStops, {
         autoDownload: shouldDownload,
         includeEtas: showEtas,
       });
@@ -98,7 +113,7 @@ export default function RoutePrintModal({
       if (htmlUrl) URL.revokeObjectURL(htmlUrl);
       if (nextPdfUrl) URL.revokeObjectURL(nextPdfUrl);
     };
-  }, [manifestPlan, segment, stops, showEtas]);
+  }, [manifestPlan, segment, manifestStops, showEtas, repsReady]);
 
   // Handle ESC key
   useEffect(() => {
@@ -111,14 +126,14 @@ export default function RoutePrintModal({
 
   const handleDownload = () => {
     void persistDriver();
-    generateRoutePdf(manifestPlan, segment, stops, { autoDownload: true, includeEtas: showEtas });
+    generateRoutePdf(manifestPlan, segment, manifestStops, { autoDownload: true, includeEtas: showEtas });
     setDownloaded(true);
   };
 
   const handlePrint = () => {
     void persistDriver();
     try {
-      const html = generatePrintableHtml(manifestPlan, segment, stops, { includeEtas: showEtas });
+      const html = generatePrintableHtml(manifestPlan, segment, manifestStops, { includeEtas: showEtas });
       const blob = new Blob([html], { type: "text/html;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       setPrintHtmlUrl(url);
@@ -261,12 +276,19 @@ export default function RoutePrintModal({
                 {plan.territoryName} — {segment.label}
               </h2>
               <p className="route-print-sheet__meta">
-                Delivery {segment.deliveryDate} · Batch {plan.batchId} · {v.stopCount} stop
+                Delivery {segment.deliveryDate} · {v.stopCount} stop
                 {v.stopCount !== 1 ? "s" : ""} · {v.totalMiles} mi
               </p>
-              <p className="route-print-sheet__meta">
-                Depot: {plan.depot.address}, {plan.depot.city} · Printed {formatDateTime(new Date())}
-              </p>
+              {sheetReps.length > 0 && (
+                <ul className="route-print-sheet__reps">
+                  {sheetReps.map((rep) => (
+                    <li key={rep.name}>
+                      <span>{accountRepLabel(rep)}</span>
+                      <span>{rep.phone}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {driverLine && <p className="route-print-sheet__meta route-print-sheet__driver-line">{driverLine}</p>}
               <p className="route-print-sheet__meta route-print-sheet__locked">
                 {plan.status === "locked" ? "LOCKED ROUTE · " : ""}
@@ -288,9 +310,10 @@ export default function RoutePrintModal({
                 <thead>
                   <tr>
                     <th style={{ width: "32px", textAlign: "center" }}>#</th>
-                    <th>Customer / Restaurant</th>
+                    <th>Account</th>
                     <th>Address</th>
                     <th>Contact</th>
+                    <th>Rep</th>
                     {showEtas && (
                       <th style={{ width: "65px", textAlign: "center" }}>ETA</th>
                     )}
@@ -298,7 +321,7 @@ export default function RoutePrintModal({
                   </tr>
                 </thead>
                 <tbody>
-                  {stops.map((stop, idx) => (
+                  {manifestStops.map((stop, idx) => (
                     <Fragment key={stop.id}>
                       <tr className="route-print-stop">
                         <td style={{ textAlign: "center", fontWeight: "bold" }}>{idx + 1}</td>
@@ -312,6 +335,7 @@ export default function RoutePrintModal({
                             contactPhone={stop.contactPhone}
                           />
                         </td>
+                        <td>{stop.teamMembers || "—"}</td>
                         {showEtas && (
                           <td className="route-print-table__eta" style={{ textAlign: "center", fontWeight: "bold" }}>
                             {v.stopEtas[stop.id] ?? "—"}
@@ -327,7 +351,7 @@ export default function RoutePrintModal({
                           style={{ background: "#fef3c7", color: "#92400e", fontWeight: "bold" }}
                         >
                           <td style={{ textAlign: "center" }}>—</td>
-                          <td colSpan={showEtas ? 5 : 4}>
+                          <td colSpan={showEtas ? 6 : 5}>
                             *** {DRIVER_BREAK_MINUTES} MIN DRIVER BREAK ***
                           </td>
                         </tr>

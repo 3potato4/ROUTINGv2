@@ -2,7 +2,8 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import type { RoutePlan, Segment, Stop } from "@shared/types";
 import { DRIVER_BREAK_MINUTES } from "@shared/constants";
-import { formatDateTime, formatDurationMinutes } from "@shared/timeFormat";
+import { formatDurationMinutes } from "@shared/timeFormat";
+import { accountRepLabel, repsOnStops } from "@shared/accountRepDirectory";
 import { formatDeliveryDriver, stopListTitle } from "@shared/orderLines";
 
 export function generateRoutePdf(
@@ -42,17 +43,28 @@ export function generateRoutePdf(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(100, 116, 139);
-  const metaLine1 = `Delivery Date: ${deliveryDate}  |  Batch: ${plan.batchId}  |  Status: ${plan.status.toUpperCase()}`;
-  const metaLine2 = `Depot: ${plan.depot.address}, ${plan.depot.city}  |  Printed: ${formatDateTime(new Date())}`;
+  const metaLine1 = `Delivery Date: ${deliveryDate}  |  Status: ${plan.status.toUpperCase()}`;
   doc.text(metaLine1, 40, 82);
-  doc.text(metaLine2, 40, 95);
-  let headerBottom = 103;
+  let headerBottom = 90;
+  const sheetReps = repsOnStops(stops);
+  if (sheetReps.length > 0) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(30, 41, 59);
+    for (const rep of sheetReps) {
+      headerBottom += 11;
+      doc.text(accountRepLabel(rep), 40, headerBottom);
+      doc.text(rep.phone, 200, headerBottom);
+    }
+    headerBottom += 4;
+  }
   if (driverLine) {
+    headerBottom += 12;
     doc.setFont("helvetica", "bold");
     doc.setFontSize(10);
     doc.setTextColor(30, 41, 59);
-    doc.text(driverLine, 40, 110);
-    headerBottom = 118;
+    doc.text(driverLine, 40, headerBottom);
+    headerBottom += 8;
   }
 
   // Divider line
@@ -106,6 +118,7 @@ export function generateRoutePdf(
       stopListTitle(stop),
       `${stop.address}, ${stop.city}`,
       contact,
+      stop.teamMembers || "—",
     ];
     if (includeEtas) row.push(v.stopEtas[stop.id] ?? "—");
     row.push(stop.deliveryInstructions || "—");
@@ -115,6 +128,7 @@ export function generateRoutePdf(
       const breakRow: Array<string | number> = [
         "—",
         `*** ${DRIVER_BREAK_MINUTES} MIN DRIVER BREAK ***`,
+        "",
         "",
         "",
       ];
@@ -128,8 +142,8 @@ export function generateRoutePdf(
     startY,
     head: [
       includeEtas
-        ? ["#", "Customer / Restaurant", "Address", "Contact", "ETA", "Instructions"]
-        : ["#", "Customer / Restaurant", "Address", "Contact", "Instructions"],
+        ? ["#", "Account", "Address", "Contact", "Rep", "ETA", "Instructions"]
+        : ["#", "Account", "Address", "Contact", "Rep", "Instructions"],
     ],
     body: tableRows,
     margin: { left: 40, right: 40 },
@@ -149,18 +163,20 @@ export function generateRoutePdf(
     columnStyles: includeEtas
       ? {
           0: { cellWidth: 22, halign: "center" },
-          1: { cellWidth: 150, fontStyle: "bold" },
-          2: { cellWidth: 130 },
-          3: { cellWidth: 80 },
-          4: { cellWidth: 48, halign: "center", fontStyle: "bold" },
-          5: { cellWidth: "auto" },
+          1: { cellWidth: 108, fontStyle: "bold" },
+          2: { cellWidth: 100 },
+          3: { cellWidth: 64 },
+          4: { cellWidth: 64 },
+          5: { cellWidth: 42, halign: "center", fontStyle: "bold" },
+          6: { cellWidth: "auto" },
         }
       : {
           0: { cellWidth: 22, halign: "center" },
-          1: { cellWidth: 160, fontStyle: "bold" },
-          2: { cellWidth: 145 },
-          3: { cellWidth: 90 },
-          4: { cellWidth: "auto" },
+          1: { cellWidth: 120, fontStyle: "bold" },
+          2: { cellWidth: 115 },
+          3: { cellWidth: 72 },
+          4: { cellWidth: 72 },
+          5: { cellWidth: "auto" },
         },
     didParseCell: (data) => {
       // Highlight driver break row

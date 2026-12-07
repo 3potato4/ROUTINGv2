@@ -27,8 +27,11 @@ import {
   updateCustomerDeliveryInstructions,
 } from "./data/customer-store.js";
 import { uniqueTerritories } from "./data/territories.js";
+import { sanitizeTeamMembers } from "../shared/teamMembers.js";
 import {
   applySegmentStops,
+  removeCustomerFromPlan,
+  removeStopsFromPlan,
   appendStopToSegment,
   appendDaySegment,
   appendTruckSegment,
@@ -75,6 +78,7 @@ import type {
   StopAssignment,
 } from "../shared/types.js";
 import { SCRANTON_DEPOT } from "../shared/constants.js";
+import { alignDeliveryDate, withCurrentDeliveryDates } from "../shared/deliveryDate.js";
 import { accessCodeMiddleware } from "./access-code.js";
 import { attachRateLimits } from "./rate-limit.js";
 import { handleHealth } from "./health.js";
@@ -114,8 +118,28 @@ function getMatrixForCycle(cycleId: string, plan: RoutePlan): TravelMatrix {
   );
 }
 
+function withStoredAccountReps(plan: RoutePlan): RoutePlan {
+  let changed = false;
+  const allStops = plan.allStops.map((stop) => {
+    const rep = sanitizeTeamMembers(getCustomerById(stop.customerId)?.teamMembers ?? "");
+    if ((stop.teamMembers ?? "") === rep) return stop;
+    changed = true;
+    if (!rep) {
+      const { teamMembers: _removed, ...rest } = stop;
+      return rest;
+    }
+    return { ...stop, teamMembers: rep };
+  });
+  return changed ? { ...plan, allStops } : plan;
+}
+
 function getCachedRoutePlan(cycleId: string): RoutePlan | undefined {
-  return routePlans.get(cycleId);
+  const plan = routePlans.get(cycleId);
+  if (!plan) return undefined;
+  const dated = withCurrentDeliveryDates(plan);
+  const current = withStoredAccountReps(dated);
+  if (current !== plan) routePlans.set(cycleId, current);
+  return current;
 }
 
 async function getOrCreatePlan(cycleId: string): Promise<RoutePlan> {
@@ -146,10 +170,11 @@ function carryDeliveryDrivers(previous: RoutePlan | undefined, plan: RoutePlan):
 
 async function buildAndCachePlan(cycleId: string): Promise<RoutePlan> {
   const previous = routePlans.get(cycleId);
-  const { plan, matrix } = await buildRoutePlan(cycleId, getOrders(), REFERENCE_DATE);
+  const built = await buildRoutePlan(cycleId, getOrders(), REFERENCE_DATE);
+  const plan = withCurrentDeliveryDates(built.plan);
   carryDeliveryDrivers(previous, plan);
   routePlans.set(cycleId, plan);
-  travelMatrices.set(cycleId, matrix);
+  travelMatrices.set(cycleId, built.matrix);
   return plan;
 }
 
@@ -370,12 +395,37 @@ app.post("/api/customers/:customerId/orders", async (req, res) => {
 
 app.delete("/api/orders/customer/:customerId", async (req, res) => {
   const existing = getOrders().find((o) => o.customerId === req.params.customerId);
-  const summary = removeOrderForCustomer(req.params.customerId, REFERENCE_DATE);
-  if (summary.errors.length === 0) {
-    if (existing) invalidateRoutePlan(existing.cycleId);
-    else clearRoutePlans();
+  const plan = existing ? routePlans.get(existing.cycleId) : undefined;
+  if (plan?.status === "locked") {
+    res.status(400).json({
+      uploadedAt: new Date().toISOString(),
+      customerCount: 0,
+      orderCount: 0,
+      errors: ["Unlock the route before removing a stop"],
+      warnings: [],
+    });
+    return;
   }
-  res.status(summary.errors.length > 0 ? 400 : 200).json(summary);
+  const summary = removeOrderForCustomer(req.params.customerId, REFERENCE_DATE);
+  if (summary.errors.length > 0) {
+    res.status(400).json(summary);
+    return;
+  }
+  if (!existing || !plan) {
+    res.json({ ...summary, plan: null });
+    return;
+  }
+  try {
+    const updated = await removeCustomerFromPlan(
+      plan,
+      req.params.customerId,
+      getMatrixForCycle(existing.cycleId, plan)
+    );
+    routePlans.set(existing.cycleId, updated);
+    res.json({ ...summary, plan: updated });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : "Could not remove stop" });
+  }
 });
 
 app.delete("/api/orders/:orderId", async (req, res) => {
@@ -395,8 +445,21 @@ app.delete("/api/orders/:orderId", async (req, res) => {
     return;
   }
   if (result.removedAccount) {
-    invalidateRoutePlan(existing.cycleId);
-    res.json({ customer: result.customer, plan: null });
+    if (!plan) {
+      res.json({ customer: result.customer, plan: null });
+      return;
+    }
+    try {
+      const updated = await removeCustomerFromPlan(
+        plan,
+        existing.customerId,
+        getMatrixForCycle(existing.cycleId, plan)
+      );
+      routePlans.set(existing.cycleId, updated);
+      res.json({ customer: result.customer, plan: updated });
+    } catch (e) {
+      res.status(500).json({ error: e instanceof Error ? e.message : "Could not remove stop" });
+    }
     return;
   }
   if (!plan) {
@@ -404,19 +467,11 @@ app.delete("/api/orders/:orderId", async (req, res) => {
     return;
   }
   const stopId = `stop-${req.params.orderId}`;
-  const nextPlan = {
-    ...plan,
-    allStops: plan.allStops.filter((stop) => stop.id !== stopId),
-    segments: plan.segments.map((segment) => ({
-      ...segment,
-      stops: segment.stops.filter((assignment) => assignment.stopId !== stopId),
-    })),
-  };
   try {
-    const updated = await applySegmentStops(
-      nextPlan,
-      nextPlan.segments.map((segment) => ({ segmentId: segment.id, stops: segment.stops })),
-      getMatrixForCycle(existing.cycleId, nextPlan)
+    const updated = await removeStopsFromPlan(
+      plan,
+      new Set([stopId]),
+      getMatrixForCycle(existing.cycleId, plan)
     );
     routePlans.set(existing.cycleId, updated);
     res.json({ customer: result.customer, plan: updated });
@@ -515,7 +570,7 @@ app.get("/api/batches", (_req, res) => {
       territoryId: cycle.territoryId,
       territoryName: cycle.name,
       cutoffAt: cutoffDateTime(REFERENCE_DATE, cycle).toISOString(),
-      deliveryDate: deliveryDateForCycle(REFERENCE_DATE, cycle),
+      deliveryDate: alignDeliveryDate(deliveryDateForCycle(REFERENCE_DATE, cycle)),
       orderCount: eligible.length,
       stopCount: customers.size,
       totalCases: cases,

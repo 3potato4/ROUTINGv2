@@ -2,6 +2,15 @@
 
 All shipped updates are labeled **V.#** (consecutive integers). Bump `shared/releaseVersion.ts` and add a section here on each release.
 
+## V.6
+
+- Delivery dates follow the upcoming delivery weekday, including today.
+- Removing a stop keeps the built route: same trucks and the same order of the remaining stops.
+- NEPA routes with fewer than 10 stops start on one truck. Additional trucks can still be added.
+- Manifest drops the batch id, depot line, and printed time.
+- Manifest names the account column Account, shows each account’s rep, and lists those reps with phone numbers at the top.
+- The manual-route banner uses the same light warning colors as the rest of the app.
+
 ## V.5
 
 - The customer-database route menu defaults to the route shared by the most selected accounts.

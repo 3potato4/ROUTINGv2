@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import CustomerDatabaseDashboard from "./components/CustomerDatabaseDashboard";
 import CustomerUpload from "./components/CustomerUpload";
 import ManualOrderForm from "./components/ManualOrderForm";
@@ -37,6 +37,7 @@ import {
   segmentUpdatesFromPlan,
   type SegmentUpdate,
 } from "./lib/segmentDrag";
+import { alignDeliveryDate, formatCalendarDate, withCurrentDeliveryDates } from "@shared/deliveryDate";
 import { formatDateTime, formatDurationMinutes } from "@shared/timeFormat";
 import { NEW_DAY_SEGMENT_ID } from "@shared/constants";
 import ReleaseVersionBadge from "./components/ReleaseVersionBadge";
@@ -471,8 +472,18 @@ export default function App() {
         setError(summary.errors.join(" · "));
         return;
       }
-      await refreshAfterOrderChange(selectedCycleId);
+      const b = await fetchBatches();
+      setBatches(b);
       setOrderListKey((k) => k + 1);
+      if (summary.plan && summary.plan.cycleId === selectedCycleId) {
+        setPlan(summary.plan);
+        setPreviewSegments(null);
+        setActiveStopId(null);
+        setPendingRouteOrder(false);
+        setMapGeometryRefreshKey((k) => k + 1);
+        return;
+      }
+      await refreshAfterOrderChange(selectedCycleId);
     },
     [refreshAfterOrderChange, selectedCycleId]
   );
@@ -552,6 +563,11 @@ export default function App() {
   };
 
   const selectedBatch = batches.find((b) => b.cycleId === selectedCycleId);
+  const today = formatCalendarDate(new Date());
+  const visiblePlan = useMemo(
+    () => (plan ? withCurrentDeliveryDates(plan) : null),
+    [plan, today]
+  );
 
   if (loading && !plan && batches.length === 0) {
     return (
@@ -687,36 +703,36 @@ export default function App() {
       </aside>
 
       <main className="main">
-        {plan && selectedBatch ? (
+        {visiblePlan && selectedBatch ? (
           <>
             <div className="main__header">
-              <h2>{plan.territoryName}</h2>
+              <h2>{visiblePlan.territoryName}</h2>
               <p>
-                Delivery {plan.deliveryDate} · Batch {plan.batchId} ·{" "}
-                {plan.allStops.length} stops · Depot:{" "}
-                {plan.depot.address}, {plan.depot.city}
+                Delivery {visiblePlan.deliveryDate} · Batch {visiblePlan.batchId} ·{" "}
+                {visiblePlan.allStops.length} stops · Depot:{" "}
+                {visiblePlan.depot.address}, {visiblePlan.depot.city}
               </p>
               <p className="main__cutoff">
                 Cutoff {formatDateTime(selectedBatch.cutoffAt)} ·
                 {selectedBatch.multiDay
                   ? " Multi-day route — Wednesday, Thursday, and optional Friday; truck stays out overnight"
-                  : plan.manualTruckAssignment
+                  : visiblePlan.manualTruckAssignment
                     ? " Manual truck assignment — all stops start on Truck 1; drag to split"
                     : " Same-day return to Scranton"}
-                {plan.travelTimeSource && (
+                {visiblePlan.travelTimeSource && (
                   <>
                     {" "}
                     · Drive times:{" "}
-                    {plan.travelTimeSource === "google"
-                      ? plan.rollingTrafficApplied
+                    {visiblePlan.travelTimeSource === "google"
+                      ? visiblePlan.rollingTrafficApplied
                         ? "Google Maps (live traffic applied)"
                         : "Google Maps (refresh traffic for live delays)"
-                      : plan.travelTimeSource === "osrm"
+                      : visiblePlan.travelTimeSource === "osrm"
                         ? "road estimate"
                         : "straight-line estimate"}
                   </>
                 )}
-                {plan.hasManualOrder && (
+                {visiblePlan.hasManualOrder && (
                   <span className="main__manual-badge">
                     {" "}
                     · Manual route order (
@@ -732,10 +748,10 @@ export default function App() {
             </div>
             <RouteView
               cycleId={selectedCycleId!}
-              plan={plan}
+              plan={visiblePlan}
               mapGeometryRefreshKey={mapGeometryRefreshKey}
               trafficRefreshPending={
-                plan.travelTimeSource === "google" && !plan.rollingTrafficApplied
+                visiblePlan.travelTimeSource === "google" && !visiblePlan.rollingTrafficApplied
               }
               refreshingTraffic={refreshingTraffic}
               trafficRefreshError={trafficRefreshError}
@@ -753,66 +769,66 @@ export default function App() {
               onClearRoute={() => void handleClearRoute()}
               onStopAdded={handleStopAdded}
               onWedThresholdChange={
-                plan.segments.some((s) => s.segmentType === "day")
+                visiblePlan.segments.some((s) => s.segmentType === "day")
                   ? handleWedThreshold
                   : undefined
               }
               onAddTruck={
-                !plan.segments.some((s) => s.segmentType === "day") ? handleAddTruck : undefined
+                !visiblePlan.segments.some((s) => s.segmentType === "day") ? handleAddTruck : undefined
               }
               onAddDay={
-                plan.segments.some((s) => s.segmentType === "day") && plan.status !== "locked"
+                visiblePlan.segments.some((s) => s.segmentType === "day") && visiblePlan.status !== "locked"
                   ? handleAddDay
                   : undefined
               }
               onRemoveEmptySegment={
-                plan.status !== "locked" ? handleRemoveEmptySegment : undefined
+                visiblePlan.status !== "locked" ? handleRemoveEmptySegment : undefined
               }
               onDriveTimeChange={
-                plan.status !== "locked"
+                visiblePlan.status !== "locked"
                   ? (segmentId, stopId, minutes) =>
                       void handleDriveTimeChange(segmentId, stopId, minutes)
                   : undefined
               }
               onFirstStopTimeChange={
-                plan.status !== "locked"
+                visiblePlan.status !== "locked"
                   ? (segmentId, time) => void handleFirstStopTimeChange(segmentId, time)
                   : undefined
               }
               onServiceTimeChange={
-                plan.status !== "locked"
+                visiblePlan.status !== "locked"
                   ? (segmentId, stopId, minutes) =>
                       void handleServiceTimeChange(segmentId, stopId, minutes)
                   : undefined
               }
               onDriverBreakChange={
-                plan.status !== "locked"
+                visiblePlan.status !== "locked"
                   ? (segmentId, enabled) => void handleDriverBreakChange(segmentId, enabled)
                   : undefined
               }
               onDriverBreakMove={
-                plan.status !== "locked"
+                visiblePlan.status !== "locked"
                   ? (segmentId, afterStopId) =>
                       void handleDriverBreakMove(segmentId, afterStopId)
                   : undefined
               }
               onReoptimizeSegment={
-                plan.status !== "locked" ? handleReoptimizeSegment : undefined
+                visiblePlan.status !== "locked" ? handleReoptimizeSegment : undefined
               }
               onReoptimizeAllSegments={
-                plan.status !== "locked" ? handleReoptimizeAllSegments : undefined
+                visiblePlan.status !== "locked" ? handleReoptimizeAllSegments : undefined
               }
               onFlipSegment={
-                plan.status !== "locked" ? handleFlipSegment : undefined
+                visiblePlan.status !== "locked" ? handleFlipSegment : undefined
               }
               onSwapSegments={
-                plan.status !== "locked" ? handleSwapSegments : undefined
+                visiblePlan.status !== "locked" ? handleSwapSegments : undefined
               }
               onAssignTruck={
-                plan.status !== "locked" ? handleAssignTruck : undefined
+                visiblePlan.status !== "locked" ? handleAssignTruck : undefined
               }
               onAssignDay={
-                plan.status !== "locked" ? handleAssignDay : undefined
+                visiblePlan.status !== "locked" ? handleAssignDay : undefined
               }
               onDeliveryInstructionsChange={(stopId, instructions) =>
                 void handleDeliveryInstructionsChange(stopId, instructions)
@@ -829,7 +845,7 @@ export default function App() {
             <h2>{selectedBatch.territoryName}</h2>
             <p>
               {selectedBatch.orderCount} order{selectedBatch.orderCount !== 1 ? "s" : ""} ready for{" "}
-              {selectedBatch.deliveryDate}. Build a route when you are ready to plan stops and drive
+              {alignDeliveryDate(selectedBatch.deliveryDate)}. Build a route when you are ready to plan stops and drive
               times.
             </p>
             <button
@@ -854,8 +870,8 @@ export default function App() {
         </>
       )}
     </div>
-    {plan && appView === "routing" && (
-      <RoutePrintSheet plan={plan} batch={selectedBatch} />
+    {visiblePlan && appView === "routing" && (
+      <RoutePrintSheet plan={visiblePlan} batch={selectedBatch} />
     )}
     </>
   );

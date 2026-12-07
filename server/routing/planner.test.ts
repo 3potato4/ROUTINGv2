@@ -64,25 +64,25 @@ assert(
 );
 const { plan: lehighNePlan } = await buildRoutePlan("lehigh-northeast-fri", ORDERS, REF);
 assert(lehighNePlan.manualTruckAssignment === true, "NEPA (Friday) should use manual trucks");
-assert(lehighNePlan.segments.length === 3, "NEPA (Friday) should use 2 geographic trucks plus Northern Susquehanna");
+assert(
+  lehighNePlan.segments.length === 1,
+  "NEPA (Friday) with fewer than 10 stops should use one truck"
+);
 const lehighAssigned = lehighNePlan.segments.reduce((n, s) => n + s.stops.length, 0);
 assert(lehighAssigned === 6, "All NEPA (Friday) stops should be assigned to trucks");
-const nsSegment = lehighNePlan.segments[lehighNePlan.segments.length - 1]!;
-const nsTerritories = new Set(
-  nsSegment.stops.map((assignment) => {
+const fridayTerritories = new Set(
+  lehighNePlan.segments[0]!.stops.map((assignment) => {
     const stop = lehighNePlan.allStops.find((s) => s.id === assignment.stopId);
     return stop?.territoryId;
   })
 );
-nsTerritories.delete(undefined);
 assert(
-  nsTerritories.size === 1 && nsTerritories.has("northern-susquehanna"),
-  "Northern Susquehanna Valley should be on its own truck"
+  fridayTerritories.has("northern-susquehanna"),
+  "Northern Susquehanna stays on the single truck when the route has fewer than 10 stops"
 );
-assert(nsSegment.stops.length === 2, "Northern Susquehanna truck should include both NS stops");
 assert(
-  lehighNePlan.segments.every((s) => s.validation.errors.length === 0),
-  "Initial NEPA (Friday) truck routes should meet delivery windows"
+  lehighNePlan.segments.length === 1 && lehighAssigned === 6,
+  "A NEPA route under 10 stops stays on one truck even if the day runs long"
 );
 assert(
   lehighNePlan.allStops.length === 6,
@@ -103,7 +103,10 @@ const { plan: lehighTuePlan } = await buildRoutePlan(
   tueSampleOrders,
   REF_TUE
 );
-assert(lehighTuePlan.segments.length === 2, "NEPA (Tuesday) should split across 2 trucks");
+assert(
+  lehighTuePlan.segments.length === 1,
+  "NEPA (Tuesday) with fewer than 10 stops should use one truck"
+);
 assert(
   lehighTuePlan.allStops.length === 4,
   `Expected 4 stops on NEPA (Tuesday) plan, got ${lehighTuePlan.allStops.length}`
@@ -119,27 +122,27 @@ assert(compactTuePlan.segments.length === 1, "NEPA (Tuesday) with one stop shoul
 
 const lehighMatrix = createEstimatedTravelMatrix(SCRANTON_DEPOT, lehighNePlan.allStops);
 const manualLehigh = lehighNePlan;
-const truck3StopId = manualLehigh.segments[0].stops[0]?.stopId;
-if (truck3StopId) {
-  const truck3Assigned = await assignStopToTruck(manualLehigh, truck3StopId, 3, lehighMatrix);
-  assert(truck3Assigned.segments.length === 3, "NEPA (Friday) should keep 3 trucks");
+const addedTruckStopId = manualLehigh.segments[0].stops[0]?.stopId;
+if (addedTruckStopId) {
+  const withSecondTruck = await assignStopToTruck(manualLehigh, addedTruckStopId, 2, lehighMatrix);
+  assert(withSecondTruck.segments.length === 2, "NEPA should allow adding a second truck");
   assert(
-    truck3Assigned.segments[2].stops.some((s) => s.stopId === truck3StopId),
-    "Stop should move to truck 3"
+    withSecondTruck.segments[1].stops.some((s) => s.stopId === addedTruckStopId),
+    "Stop should move to the added truck"
   );
   assert(
-    truck3Assigned.segments[0].stops.length === 1,
-    "Truck 1 should lose the reassigned stop"
+    withSecondTruck.segments[0].stops.length === manualLehigh.segments[0].stops.length - 1,
+    "The first truck should keep the stops that were not moved"
   );
 }
 
 const reoptimizedLehigh = await reoptimizeSegments(manualLehigh, undefined, lehighMatrix);
-for (let i = 0; i < 3; i++) {
-  const before = new Set(manualLehigh.segments[i]!.stops.map((s) => s.stopId));
-  const after = new Set(reoptimizedLehigh.segments[i]!.stops.map((s) => s.stopId));
+{
+  const before = new Set(manualLehigh.segments[0]!.stops.map((s) => s.stopId));
+  const after = new Set(reoptimizedLehigh.segments[0]!.stops.map((s) => s.stopId));
   assert(
     before.size === after.size && [...before].every((id) => after.has(id)),
-    `Re-optimize should not move stops off NEPA (Friday) truck ${i + 1}`
+    "Re-optimize should not move stops off the NEPA truck"
   );
 }
 

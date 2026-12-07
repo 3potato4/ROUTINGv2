@@ -1,6 +1,7 @@
 import type { RoutePlan, Segment, Stop } from "@shared/types";
 import { DRIVER_BREAK_MINUTES } from "@shared/constants";
-import { formatDateTime, formatDurationMinutes } from "@shared/timeFormat";
+import { formatDurationMinutes } from "@shared/timeFormat";
+import { accountRepLabel, repsOnStops } from "@shared/accountRepDirectory";
 import { formatDeliveryDriver, stopListTitle } from "@shared/orderLines";
 
 function escapeHtml(str: string | undefined | null): string {
@@ -22,6 +23,16 @@ export function generatePrintableHtml(
   const includeEtas = options?.includeEtas !== false;
   const v = segment.validation;
   const driverLine = formatDeliveryDriver(plan.deliveryDrivers?.[segment.id]);
+  const sheetReps = repsOnStops(stops);
+  const repsHtml =
+    sheetReps.length === 0
+      ? ""
+      : `<ul class="rep-list">${sheetReps
+          .map(
+            (rep) =>
+              `<li><span>${escapeHtml(accountRepLabel(rep))}</span><span>${escapeHtml(rep.phone)}</span></li>`
+          )
+          .join("")}</ul>`;
   const breakAfterStopId =
     v.driverBreakAfterStopId ?? plan.driverBreakAfterStop?.[segment.id];
   const breakAfterStop = breakAfterStopId
@@ -41,6 +52,7 @@ export function generatePrintableHtml(
           <td class="col-name"><strong>${escapeHtml(stopListTitle(stop))}</strong></td>
           <td class="col-addr">${escapeHtml(stop.address)}, ${escapeHtml(stop.city)}</td>
           <td class="col-contact">${contactInfo || "—"}</td>
+          <td class="col-rep">${escapeHtml(stop.teamMembers || "—")}</td>
           ${
             includeEtas
               ? `<td class="col-eta"><strong>${escapeHtml(v.stopEtas[stop.id] ?? "—")}</strong></td>`
@@ -54,7 +66,7 @@ export function generatePrintableHtml(
           ? `
         <tr class="break-row">
           <td class="col-num">—</td>
-          <td colspan="${includeEtas ? 5 : 4}">
+          <td colspan="${includeEtas ? 6 : 5}">
             *** ${DRIVER_BREAK_MINUTES} MIN DRIVER BREAK ***
           </td>
         </tr>`
@@ -193,6 +205,18 @@ export function generatePrintableHtml(
       color: #0f172a;
       margin-top: 2px;
     }
+    .rep-list {
+      list-style: none;
+      margin: 6px 0 2px;
+      padding: 0;
+      font-size: 11px;
+      line-height: 1.35;
+      color: #0f172a;
+    }
+    .rep-list li {
+      display: flex;
+      gap: 16px;
+    }
     .break-note {
       color: #b45309;
       font-style: italic;
@@ -221,9 +245,10 @@ export function generatePrintableHtml(
       font-size: 10.5px;
     }
     .col-num { width: 26px; text-align: center; }
-    .col-name { width: 24%; }
-    .col-addr { width: 24%; }
-    .col-contact { width: 17%; }
+    .col-name { width: 18%; }
+    .col-addr { width: 20%; }
+    .col-contact { width: 14%; }
+    .col-rep { width: 12%; }
     .col-eta { width: 50px; text-align: center; }
     .col-instructions { width: auto; }
     tr:nth-child(even) td {
@@ -262,15 +287,16 @@ export function generatePrintableHtml(
     <h2>${escapeHtml(plan.territoryName)} — ${escapeHtml(segment.label)}</h2>
     <div class="meta-row">
       <span>Delivery Date: <strong>${escapeHtml(segment.deliveryDate)}</strong></span>
-      <span>Batch ID: <strong>${escapeHtml(plan.batchId)}</strong></span>
       <span>Status: <strong>${escapeHtml(plan.status.toUpperCase())}</strong></span>
-      <span>Printed: <strong>${escapeHtml(formatDateTime(new Date()))}</strong></span>
     </div>
-    <div class="meta-row">
-      <span>Depot: ${escapeHtml(plan.depot.address)}, ${escapeHtml(plan.depot.city)}</span>
-      ${segment.endLocation === "overnight" ? "<span>Overnight Route</span>" : ""}
-      ${segment.startLocation === "overnight" ? "<span>Continues from Overnight</span>" : ""}
-    </div>
+    ${
+      segment.endLocation === "overnight" || segment.startLocation === "overnight"
+        ? `<div class="meta-row">${
+            segment.endLocation === "overnight" ? "<span>Overnight Route</span>" : ""
+          }${segment.startLocation === "overnight" ? "<span>Continues from Overnight</span>" : ""}</div>`
+        : ""
+    }
+    ${repsHtml}
     ${driverLine ? `<div class="meta-row driver-line"><strong>${escapeHtml(driverLine)}</strong></div>` : ""}
   </header>
 
@@ -292,9 +318,10 @@ export function generatePrintableHtml(
       <thead>
         <tr>
           <th class="col-num">#</th>
-          <th class="col-name">Customer / Restaurant</th>
+          <th class="col-name">Account</th>
           <th class="col-addr">Address</th>
           <th class="col-contact">Contact</th>
+          <th class="col-rep">Rep</th>
           ${includeEtas ? `<th class="col-eta">ETA</th>` : ""}
           <th class="col-instructions">Delivery Instructions</th>
         </tr>

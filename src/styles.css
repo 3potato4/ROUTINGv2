@@ -2098,8 +2098,8 @@ body {
 
 /* Route Board Comparison Banner */
 .route-board__comparison-banner {
-  background: linear-gradient(135deg, rgba(30, 41, 59, 0.95), rgba(15, 23, 42, 0.95));
-  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: color-mix(in oklch, var(--warn) 12%, var(--surface));
+  border: 1px solid color-mix(in oklch, var(--warn) 42%, var(--border));
   border-radius: 8px;
   padding: 0.65rem 1rem;
   margin-bottom: 1rem;
@@ -2108,7 +2108,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  color: var(--text);
 }
 
 .route-board__comparison-left {
@@ -2123,9 +2123,9 @@ body {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  background: rgba(245, 158, 11, 0.2);
+  background: color-mix(in oklch, var(--warn) 16%, var(--surface));
   color: var(--warn-text);
-  border: 1px solid rgba(245, 158, 11, 0.45);
+  border: 1px solid color-mix(in oklch, var(--warn) 45%, var(--border));
   padding: 0.2rem 0.5rem;
   border-radius: 4px;
   white-space: nowrap;
@@ -2141,7 +2141,7 @@ body {
 }
 
 .route-board__comparison-sep {
-  color: var(--border);
+  color: var(--muted);
 }
 
 .route-board__comparison-actions {
@@ -3166,6 +3166,20 @@ body.route-print-active .route-print-sheet {
     color: #111;
   }
 
+  .route-print-sheet__reps {
+    list-style: none;
+    margin: 0.2rem 0 0.15rem;
+    padding: 0;
+    font-size: 8pt;
+    line-height: 1.3;
+    color: #111;
+  }
+
+  .route-print-sheet__reps li {
+    display: flex;
+    gap: 0.85rem;
+  }
+
   .route-print-segment--hidden {
     display: none !important;
   }
@@ -3231,17 +3245,17 @@ body.route-print-active .route-print-sheet {
     width: 4%;
   }
 
-  /* Restaurant */
+  /* Account */
   .route-print-table th:nth-child(2),
   .route-print-table td:nth-child(2) {
-    width: 22%;
+    width: 18%;
   }
 
   /* Address */
   .route-print-table th:nth-child(3),
   .route-print-table td:nth-child(3),
   .route-print-table__address {
-    width: 18%;
+    width: 16%;
   }
 
   .route-print-table__address {
@@ -3252,12 +3266,18 @@ body.route-print-active .route-print-sheet {
   /* Contact */
   .route-print-table th:nth-child(4),
   .route-print-table td:nth-child(4) {
-    width: 14%;
+    width: 13%;
+  }
+
+  /* Rep */
+  .route-print-table th:nth-child(5),
+  .route-print-table td:nth-child(5) {
+    width: 12%;
   }
 
   /* ETA */
-  .route-print-table th:nth-child(5),
-  .route-print-table td:nth-child(5),
+  .route-print-table th:nth-child(6),
+  .route-print-table td:nth-child(6),
   .route-print-table__eta {
     width: 10%;
     min-width: 0.7in;
@@ -3269,10 +3289,10 @@ body.route-print-active .route-print-sheet {
   }
 
   /* Delivery instructions — widest column */
-  .route-print-table th:nth-child(6),
-  .route-print-table td:nth-child(6),
+  .route-print-table th:nth-child(7),
+  .route-print-table td:nth-child(7),
   .route-print-table__instructions {
-    width: 32%;
+    width: 27%;
   }
 
   .route-print-table__instructions {
@@ -3745,6 +3765,20 @@ body.route-print-active .route-print-sheet {
 .route-print-sheet__driver-line {
   font-weight: 700;
   color: #0f172a;
+}
+
+.route-print-sheet__reps {
+  list-style: none;
+  margin: 0.35rem 0 0.15rem;
+  padding: 0;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: #0f172a;
+}
+
+.route-print-sheet__reps li {
+  display: flex;
+  gap: 1rem;
 }
 
 .route-print-modal__close-btn {

@@ -45,6 +45,8 @@ export interface TerritoryCycle {
   territoryTruckAssignment?: string[];
   /** Stops in this territory always get their own truck; others use geographic split. */
   dedicatedTerritoryTruckId?: string;
+  /** Builds with fewer stops than this stay on one truck. */
+  singleTruckBelowStopCount?: number;
 }
 
 export interface Customer {
@@ -189,6 +191,8 @@ export interface Stop {
   contactName: string;
   contactPhone: string;
   deliveryInstructions: string;
+  /** Sales rep responsible for this account (Outfield team members). */
+  teamMembers?: string;
 }
 
 export interface StopAssignment {

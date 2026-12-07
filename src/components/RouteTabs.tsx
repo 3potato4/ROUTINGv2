@@ -1,3 +1,4 @@
+import { alignDeliveryDate } from "@shared/deliveryDate";
 import type { BatchSummary } from "@shared/types";
 
 interface RouteTabsProps {
@@ -25,7 +26,7 @@ export default function RouteTabs({ batches, selectedCycleId, onSelect }: RouteT
               >
                 <span className="route-tabs__label">{batch.territoryName}</span>
                 <span className="route-tabs__meta">
-                  {batch.deliveryDate} · {batch.stopCount} stops
+                  {alignDeliveryDate(batch.deliveryDate)} · {batch.stopCount} stops
                   {batch.multiDay && " · Multi-day"}
                 </span>
               </button>

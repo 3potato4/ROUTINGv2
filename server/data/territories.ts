@@ -91,6 +91,7 @@ export const TERRITORY_CYCLES: TerritoryCycle[] = [
     initialTruckCount: 1,
     manualTruckMin: 1,
     manualTruckMax: 2,
+    singleTruckBelowStopCount: 10,
   },
   {
     id: LEHIGH_NORTHEAST_FRI_CYCLE_ID,
@@ -108,6 +109,7 @@ export const TERRITORY_CYCLES: TerritoryCycle[] = [
     initialTruckCount: 1,
     manualTruckMin: 1,
     manualTruckMax: 2,
+    singleTruckBelowStopCount: 10,
     dedicatedTerritoryTruckId: "northern-susquehanna",
   },
 ];

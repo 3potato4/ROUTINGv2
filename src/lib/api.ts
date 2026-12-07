@@ -174,13 +174,18 @@ export async function removeAccountOrder(
   return { customer: data.customer, plan: data.plan ?? null };
 }
 
-export async function removeOrderForCustomer(customerId: string): Promise<CustomerUploadSummary> {
+export async function removeOrderForCustomer(
+  customerId: string
+): Promise<CustomerUploadSummary & { plan?: RoutePlan | null }> {
   const res = await fetch(`${API}/orders/customer/${encodeURIComponent(customerId)}`, {
     method: "DELETE",
   });
-  const data = (await res.json()) as CustomerUploadSummary;
+  const data = (await res.json()) as CustomerUploadSummary & {
+    plan?: RoutePlan | null;
+    error?: string;
+  };
   if (!res.ok && data.errors?.length) return data;
-  if (!res.ok) throw new Error("Failed to remove order");
+  if (!res.ok) throw new Error(data.error ?? "Failed to remove order");
   return data;
 }
 

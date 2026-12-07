@@ -25,6 +25,7 @@ import type {
   StopAssignment,
   TerritoryCycle,
 } from "../../shared/types.js";
+import { sanitizeTeamMembers } from "../../shared/teamMembers.js";
 import { getCustomerById } from "../data/customer-store.js";
 import { getCycleById } from "../data/territories.js";
 import {
@@ -163,12 +164,14 @@ export function stopForAccountOrder(
     contactName: string;
     contactPhone: string;
     deliveryInstructions: string;
+    teamMembers?: string;
   },
   order: Order,
   additional: boolean,
   orderSequence?: number
 ): Stop {
   const sequence = additional && orderSequence && orderSequence > 1 ? orderSequence : undefined;
+  const teamMembers = sanitizeTeamMembers(customer.teamMembers ?? "");
   return {
     id: orderStopId(order, additional, customer.id),
     customerId: customer.id,
@@ -189,6 +192,7 @@ export function stopForAccountOrder(
     contactName: customer.contactName,
     contactPhone: customer.contactPhone,
     deliveryInstructions: customer.deliveryInstructions,
+    ...(teamMembers ? { teamMembers } : {}),
   };
 }
 
@@ -1211,6 +1215,11 @@ function assignInitialManualTruckRoutes(
     return Array.from({ length: minColumns }, () => []);
   }
 
+  const singleTruckLimit = cycle.singleTruckBelowStopCount;
+  if (singleTruckLimit != null && stops.length < singleTruckLimit) {
+    return optimizeSegmentOrders([stops], depot, cycle, matrix, priorityFilter);
+  }
+
   if (cycle.dedicatedTerritoryTruckId) {
     const dedicatedId = cycle.dedicatedTerritoryTruckId;
     const dedicatedStops = stops.filter((stop) => stop.territoryId === dedicatedId);
@@ -1902,6 +1911,57 @@ export async function refreshPlanRollingTraffic(
     timeDiffMinutes,
     hasManualOrder,
   };
+}
+
+/** Drop stops and leave every remaining stop on the same truck, in the same order. */
+export async function removeStopsFromPlan(
+  plan: RoutePlan,
+  stopIds: Set<string>,
+  travelMatrix?: TravelMatrix
+): Promise<RoutePlan> {
+  const segments = plan.segments.map((segment) => ({
+    ...segment,
+    stops: segment.stops
+      .filter((assignment) => !stopIds.has(assignment.stopId))
+      .map((assignment, index) => ({ ...assignment, position: index })),
+  }));
+  const nextPlan: RoutePlan = {
+    ...plan,
+    allStops: plan.allStops.filter((stop) => !stopIds.has(stop.id)),
+    segments,
+  };
+  const matrix = resolveMatrix(SCRANTON_DEPOT, nextPlan.allStops, travelMatrix);
+  const prepared: RoutePlan = {
+    ...nextPlan,
+    driveMinuteOverrides: migrateDriveMinuteOverrides(nextPlan, segments),
+    serviceMinuteOverrides: migrateServiceMinuteOverrides(nextPlan, segments),
+    driverBreakAfterStop: migrateDriverBreakAfterStop(nextPlan, segments),
+  };
+  const revalidated = await revalidatePlanSegments(prepared, segments, matrix, undefined, {
+    applyRollingTraffic: false,
+  });
+  return {
+    ...prepared,
+    segments: revalidated.segments,
+    rollingTrafficApplied: revalidated.rollingTrafficApplied,
+    travelTimeSource: matrix.source,
+    totalRouteMinutes: revalidated.totalRouteMinutes,
+    optimizedRouteMinutes: revalidated.optimizedRouteMinutes,
+    timeDiffMinutes: revalidated.timeDiffMinutes,
+    hasManualOrder: revalidated.hasManualOrder,
+  };
+}
+
+/** Drop one account, including its extra order stops, without rearranging the route. */
+export async function removeCustomerFromPlan(
+  plan: RoutePlan,
+  customerId: string,
+  travelMatrix?: TravelMatrix
+): Promise<RoutePlan> {
+  const removedIds = new Set(
+    plan.allStops.filter((stop) => stop.customerId === customerId).map((stop) => stop.id)
+  );
+  return removeStopsFromPlan(plan, removedIds, travelMatrix);
 }
 
 export async function applySegmentStops(
